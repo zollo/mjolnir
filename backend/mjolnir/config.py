@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     # Where ACME clients reach Mjolnir, if not the public URL. Many clients insist on https.
     acme_url: str = Field(default="", alias="MJOLNIR_ACME_URL")
 
+    # The https address people open in a browser, if not the ACME or public URL. Identity
+    # providers send people back to <this>/api/auth/callback.
+    ui_url: str = Field(default="", alias="MJOLNIR_UI_URL")
+    session_hours: int = Field(default=8, ge=1, le=168, alias="MJOLNIR_SESSION_HOURS")
+
     # CA keys: encrypted files, never in the database.
     key_dir: str = Field(default="./keys", alias="MJOLNIR_KEY_DIR")
     key_passphrase: str = Field(default="change-me", alias="MJOLNIR_KEY_PASSPHRASE", repr=False)
@@ -49,6 +54,10 @@ class Settings(BaseSettings):
         if not self.database_url.startswith("postgresql+asyncpg://"):
             raise ValueError("Mjolnir needs PostgreSQL (postgresql+asyncpg://…)")
         return self
+
+    @property
+    def browser_url(self) -> str:
+        return (self.ui_url or self.acme_url or self.public_url).rstrip("/")
 
     @property
     def database_url(self) -> str:

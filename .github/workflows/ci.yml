@@ -24,6 +24,27 @@ jobs:
       postgres-db: mjolnir
       database-url-env: MJOLNIR_TEST_DATABASE_URL
 
+  frontend:
+    name: Frontend
+    uses: zollo/platform/.github/workflows/frontend-ci.yml@main
+
+  smoke:
+    name: Smoke
+    uses: zollo/platform/.github/workflows/compose-smoke.yml@main
+    with:
+      env-example: .github/smoke.env
+      health-url: http://localhost:8000/api/health/ready
+      health-jq: .database == true
+      checks: |
+        site=http://localhost:8000
+        page() { local body; body=$(curl -fsS "$site$1"); grep -q '<div id="root">' <<<"$body"; }
+        page / && page /login && page /acme
+        operator=$(docker compose exec -T backend python -m mjolnir.manage operator-key ci)
+        curl -fsS "$site/api/tenants" -H "Authorization: Bearer $operator" \
+          -H 'Content-Type: application/json' -d '{"slug": "ci", "name": "CI"}' | jq -e '.slug == "ci"'
+        test "$(curl -s -o /dev/null -w '%{http_code}' "$site/api/cas")" = 401
+        test "$(curl -s -o /dev/null -w '%{http_code}' "$site/acme/ci/none/directory")" = 404
+
   security:
     name: Security
     permissions:
@@ -31,3 +52,5 @@ jobs:
       contents: read
       security-events: write
     uses: zollo/platform/.github/workflows/security.yml@main
+    with:
+      codeql-languages: '["python", "javascript-typescript", "actions"]'

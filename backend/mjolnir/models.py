@@ -57,6 +57,51 @@ class ApiKey(UUIDMixin, TimestampMixin, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class IdentityProvider(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    """A tenant's OpenID Connect provider for single sign-on. One per tenant."""
+
+    __tablename__ = "identity_providers"
+    __table_args__ = (UniqueConstraint("tenant_id"),)
+
+    issuer: Mapped[str] = mapped_column(String(500))
+    client_id: Mapped[str] = mapped_column(String(200))
+    client_secret: Mapped[str] = mapped_column(Text)  # encrypted
+    # The token claim that lists someone's groups or roles, and what those are worth here.
+    role_claim: Mapped[str] = mapped_column(String(200))
+    role_map: Mapped[dict[str, list[str]]] = mapped_column(JSONB)
+    default_roles: Mapped[list[str]] = mapped_column(ARRAY(String(20)))
+    enabled: Mapped[bool]
+
+
+class User(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    """Someone who signed in with single sign-on. The provider owns who they are."""
+
+    __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("tenant_id", "issuer", "subject"),)
+
+    issuer: Mapped[str] = mapped_column(String(500))
+    subject: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(320))
+    name: Mapped[str] = mapped_column(String(200))
+    roles: Mapped[list[str]] = mapped_column(ARRAY(String(20)))
+    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BrowserSession(UUIDMixin, TimestampMixin, Base):
+    """A signed-in browser: a person, or an API key typed into the sign-in page."""
+
+    __tablename__ = "sessions"
+
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tenants.id", ondelete="RESTRICT"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("api_keys.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class CertificateAuthority(UUIDMixin, TimestampMixin, TenantOwned, Base):
     __tablename__ = "cas"
     __table_args__ = (UniqueConstraint("tenant_id", "name"),)

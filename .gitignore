@@ -22,3 +22,6 @@ keys/
 
 # Output of the README walkthrough
 *.local/
+
+node_modules/
+dist/

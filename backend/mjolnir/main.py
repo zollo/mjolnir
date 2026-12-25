@@ -7,6 +7,7 @@ from zollo_platform.errors import install_error_handler
 from zollo_platform.observability import install_observability
 
 from mjolnir.api.acme import router as acme
+from mjolnir.api.auth import router as auth
 from mjolnir.api.routes import api, public
 from mjolnir.config import settings
 
@@ -17,6 +18,7 @@ app = FastAPI(
 )
 install_observability(app, service="mjolnir")
 install_error_handler(app)
+app.include_router(auth)
 app.include_router(api)
 app.include_router(public)
 app.include_router(acme)
