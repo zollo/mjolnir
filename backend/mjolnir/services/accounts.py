@@ -11,7 +11,6 @@ import base64
 import hashlib
 import hmac
 import os
-import re
 import secrets
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +42,6 @@ ITERATIONS = 600_000
 _pool = ThreadPoolExecutor(4, thread_name_prefix="password")
 # Sign-ins wait here before they take a database connection, for the same reason.
 _gate = asyncio.Semaphore(4)
-_EMAIL = re.compile(r"[^\s@:<>\"]+@[^\s@:<>\"]+")
 
 
 class WrongPassword(Exception):
@@ -112,7 +110,9 @@ async def create(
 ) -> tuple[User, str]:
     """A new account and the link to choose its password with."""
     email = email.strip().lower()
-    if not _EMAIL.fullmatch(email) or not email.isprintable():
+    before, _, after = email.partition("@")
+    odd = set(email) & set(' :<>"') or email.count("@") != 1 or not email.isprintable()
+    if not before or not after or odd:
         raise Invalid("That is not an email address")
     await enter_tenant(db, tenant_id)
     user = User(
