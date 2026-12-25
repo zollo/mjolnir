@@ -41,7 +41,11 @@ MAX_ANSWER = 1_000_000
 transport: httpx2.AsyncBaseTransport | None = None
 
 _box = SecretBox(settings.key_passphrase, context="mjolnir-sso-client-secret")
-_login_key = hashlib.sha256(f"mjolnir-login:{settings.key_passphrase}".encode()).digest()
+# Anyone can get a sealed login cookie, so deriving its key is slow on purpose: otherwise a
+# cookie would let them guess a weak passphrase at full speed.
+_login_key = hashlib.pbkdf2_hmac(
+    "sha256", settings.key_passphrase.encode(), b"mjolnir-login", 600_000
+)
 _login_box = Fernet(base64.urlsafe_b64encode(_login_key))
 
 
