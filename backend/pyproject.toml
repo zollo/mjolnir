@@ -20,13 +20,16 @@ dependencies = [
     "cryptography==51.0.1",
     # ACME dns-01 checks.
     "dnspython==2.9.2",
+    # Single sign-on: calls to the identity provider, and checking its tokens.
+    "httpx2==2.16.2",
+    "pyjwt[crypto]==2.15.1",
     "prometheus-client==0.26.0",
     # Shared Zollo Platform building blocks (DB, errors, health, API keys, logging).
     "zollo-platform @ https://github.com/zollo/platform/releases/download/py-v0.1.1/zollo_platform-0.1.1-py3-none-any.whl",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.1.1", "ruff==0.17.1", "httpx2==2.16.2"]
+dev = ["pytest==9.1.1", "ruff==0.17.1"]
 
 [tool.ruff]
 line-length = 100

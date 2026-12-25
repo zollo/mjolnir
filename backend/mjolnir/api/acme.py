@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
-from mjolnir.api.routes import Db
+from mjolnir.api.auth import Db
 from mjolnir.config import settings
 from mjolnir.db import enter_tenant
 from mjolnir.errors import MjolnirError, NotFound

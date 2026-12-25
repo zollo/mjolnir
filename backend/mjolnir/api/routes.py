@@ -8,32 +8,19 @@ from typing import Annotated
 
 from cryptography import x509
 from fastapi import APIRouter, Depends, Query, Request, Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from zollo_platform.auth import credentials_error
 from zollo_platform.health import health_router
 
 from mjolnir.api import schemas as s
+from mjolnir.api.auth import Db, get_caller
 from mjolnir.config import settings
 from mjolnir.db import enter_tenant, get_db
 from mjolnir.errors import Forbidden
-from mjolnir.models import AuditEvent, Role
+from mjolnir.models import AuditEvent, IdentityProvider, Role
 from mjolnir.pki.templates import PRESETS, TemplateSpec
-from mjolnir.services import access, acme, audit, authority, templates
+from mjolnir.services import access, acme, audit, authority, inventory, sso, templates
 from mjolnir.services.access import Caller
-
-bearer = HTTPBearer(auto_error=False, description="An API key (mjolnir_…).")
-Db = Annotated[AsyncSession, Depends(get_db)]
-
-
-async def get_caller(
-    db: Db, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
-) -> Caller:
-    caller = await access.authenticate(db, creds.credentials) if creds else None
-    if caller is None:
-        raise credentials_error()
-    return caller
 
 
 async def get_operator(caller: Annotated[Caller, Depends(get_caller)]) -> Caller:
@@ -64,6 +51,26 @@ Auditor = Annotated[Caller, Depends(_with_role(Role.auditor))]
 
 api = APIRouter(prefix="/api")
 api.include_router(health_router(get_db, env=settings.env))
+
+
+@api.get("/me", tags=["sign-in"], operation_id="me")
+async def me(caller: Annotated[Caller, Depends(get_caller)], db: Db) -> s.MeOut:
+    """Who is calling, and what they may do."""
+    tenant = await access.own_tenant(db, caller)
+    return s.MeOut(
+        name=caller.name,
+        kind=caller.kind if tenant else "operator",
+        roles=sorted(caller.roles),
+        tenant=s.TenantOut.model_validate(tenant) if tenant else None,
+        public_url=settings.public_url.rstrip("/"),
+        acme_url=(settings.acme_url or settings.public_url).rstrip("/"),
+        fips_algorithms_only=settings.fips_algorithms_only,
+    )
+
+
+@api.get("/summary", tags=["certificates"], operation_id="summary")
+async def summary(_: Member, db: Db) -> s.SummaryOut:
+    return s.SummaryOut(**await inventory.summary(db))
 
 
 # ── Tenants (operator) ──────────────────────────────────────────────────
@@ -231,10 +238,18 @@ async def list_certificates(
     _: Member,
     db: Db,
     ca_id: uuid.UUID | None = None,
+    q: Annotated[
+        str | None, Query(max_length=200, description="Part of a name, subject or serial.")
+    ] = None,
+    status: inventory.Status | None = None,
+    kind: inventory.Kind | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[s.CertificateOut]:
-    rows = await authority.list_certificates(db, ca_id=ca_id, limit=limit, offset=offset)
+    """Newest first."""
+    rows = await inventory.search(
+        db, ca_id=ca_id, q=q, status=status, kind=kind, limit=limit, offset=offset
+    )
     return [s.CertificateOut.of(row) for row in rows]
 
 
@@ -316,6 +331,39 @@ async def revoke_acme_access_key(key_id: uuid.UUID, caller: Admin, db: Db):
     return Response(status_code=204)
 
 
+# ── Single sign-on and people ───────────────────────────────────────────
+
+
+def _sso_out(provider: IdentityProvider | None) -> s.SsoOut:
+    current = s.SsoSettings.model_validate(provider) if provider else None
+    return s.SsoOut(redirect_uri=sso.redirect_uri(), settings=current)
+
+
+@api.get("/sso", tags=["sign-in"], operation_id="get_sso")
+async def get_sso(_: Admin, db: Db) -> s.SsoOut:
+    """The tenant's OpenID Connect provider. Register `redirect_uri` with it."""
+    return _sso_out(await sso.get_provider(db))
+
+
+@api.put("/sso", tags=["sign-in"], operation_id="save_sso")
+async def save_sso(body: s.SsoIn, caller: Admin, db: Db) -> s.SsoOut:
+    """Set up single sign-on. Everyone else who signed in this way has to do so again."""
+    fields = {name: getattr(body, name) for name in s.SsoIn.model_fields}
+    return _sso_out(await sso.save_provider(db, caller, sso.ProviderSettings(**fields)))
+
+
+@api.get("/users", tags=["sign-in"], operation_id="list_users")
+async def list_users(_: Admin, db: Db) -> list[s.UserOut]:
+    """People who have signed in with single sign-on."""
+    return [s.UserOut.model_validate(u) for u in await sso.list_users(db)]
+
+
+@api.put("/users/{user_id}", tags=["sign-in"], operation_id="update_user")
+async def update_user(user_id: uuid.UUID, body: s.UserIn, caller: Admin, db: Db) -> s.UserOut:
+    """Disable someone, signing them out everywhere, or let them back in."""
+    return s.UserOut.model_validate(await sso.set_disabled(db, caller, user_id, body.disabled))
+
+
 # ── Audit log ───────────────────────────────────────────────────────────
 
 
@@ -330,6 +378,12 @@ async def list_audit_events(
         select(AuditEvent).where(AuditEvent.seq > after).order_by(AuditEvent.seq).limit(limit)
     )
     return [s.AuditEventOut.model_validate(e) for e in events]
+
+
+@api.get("/audit/last", tags=["audit"], operation_id="last_audit_event")
+async def last_audit_event(_: Auditor, db: Db) -> s.AuditLastOut:
+    """The number of the newest event, for reading the log from the end."""
+    return s.AuditLastOut(last=await db.scalar(select(func.max(AuditEvent.seq))) or 0)
 
 
 @api.get("/audit/verify", tags=["audit"], operation_id="verify_audit_log")

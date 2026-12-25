@@ -275,15 +275,6 @@ async def get_certificate(
     return row
 
 
-async def list_certificates(
-    db: AsyncSession, *, ca_id: uuid.UUID | None, limit: int, offset: int
-) -> list[Certificate]:
-    query = select(Certificate).order_by(Certificate.created_at.desc(), Certificate.id)
-    if ca_id is not None:
-        query = query.where(Certificate.ca_id == ca_id)
-    return list(await db.scalars(query.limit(limit).offset(offset)))
-
-
 async def revoke(
     db: AsyncSession, caller: Caller, certificate_id: uuid.UUID, reason: x509.ReasonFlags
 ) -> Certificate:

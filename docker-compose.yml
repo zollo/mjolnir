@@ -20,6 +20,7 @@ services:
     environment:
       MJOLNIR_ENV: production
       MJOLNIR_PUBLIC_URL: ${MJOLNIR_PUBLIC_URL:-http://localhost:8000}
+      MJOLNIR_UI_URL: ${MJOLNIR_UI_URL:-}
       MJOLNIR_ACME_URL: ${MJOLNIR_ACME_URL:-}
       MJOLNIR_DNS_RESOLVERS: ${MJOLNIR_DNS_RESOLVERS:-}
       MJOLNIR_KEY_PASSPHRASE: ${MJOLNIR_KEY_PASSPHRASE:?run make init first}
@@ -29,12 +30,20 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      # This machine only. Put a TLS reverse proxy in front before opening it up: API keys
-      # travel in the Authorization header.
-      - "127.0.0.1:${MJOLNIR_PORT:-8000}:8000"
     volumes:
       - keys:/var/lib/mjolnir/keys
+
+  # The web UI, which also passes the API, ACME and public files on to the backend.
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # This machine only. Put a TLS reverse proxy in front before opening it up: passwords,
+      # session cookies and API keys pass through here.
+      - "127.0.0.1:${MJOLNIR_PORT:-8000}:80"
 
 volumes:
   pgdata:

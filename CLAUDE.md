@@ -22,8 +22,18 @@ migration and run `alembic upgrade head && alembic check`.
 - A CA with `key_provider` "external" was imported (an offline root): Mjolnir can't sign with it,
   and its CRLs are uploaded. `ca_requests` holds CAs waiting for an offline root's signature.
 - OCSP answers are signed by a responder key per CA, replaced every 15 days on demand.
+- `services/sso.py` is the OpenID Connect sign-in, `api/auth.py` the cookies and `get_caller`.
+  Browser sessions live in `sessions` (hashed) and belong to a person or an API key. Cookie
+  requests that change something need the `X-Mjolnir-Request` header (CSRF).
 - `db.py`: `enter_tenant` scopes a session to a tenant. Each transaction then runs as the
   `mjolnir_app` role with `mjolnir.tenant_id` set, and row-level security does the rest.
+
+## Frontend (`frontend`)
+
+React and Vite. `src/ui.tsx` has the shared building blocks, `src/lib.ts` the logic worth testing.
+nginx serves it and passes `/api/`, `/acme/…`, `/pki/` and `/docs` to the backend, so a new page's
+path must not start with those. The UI hides what a role can't do; the API is what enforces it.
+Lock dependencies with a current npm (`docker run node:24-alpine`).
 
 ## Rules
 

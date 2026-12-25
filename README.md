@@ -16,11 +16,13 @@
 
 ---
 
-> **Early development.** The core engine and ACME work; there is no web UI or SSO yet. It has had
-> no outside security review. Don't use it for production certificates.
+> **Early development.** It works end to end, but it has had no outside security review. Don't use it for production certificates.
 
 ## What works today
 
+- **A web UI** for all of the below, on desktop and phone.
+- **Single sign-on** with any OpenID Connect provider, set up per tenant, with groups mapped to
+  roles. API keys work for scripts and for signing in the first time.
 - **Tenants**, kept apart by PostgreSQL row-level security as well as by the code.
 - **Root and intermediate CAs** with RSA, ECDSA, Ed25519/Ed448 or ML-DSA keys. Keys are stored as
   encrypted files, never in the database.
@@ -36,9 +38,37 @@
 - **A tamper-evident audit log**: a hash chain per tenant that the app can add to but not change.
 - **A REST API** with separate admin, issuer and auditor roles. Interactive docs at `/docs`.
 
-## Try it
+## Get started
 
-Needs Docker, `make`, `openssl`, `curl` and `jq`. Run it in bash from the repository root.
+Needs Docker, `make` and `openssl`.
+
+```bash
+make up             # creates .env with random secrets, builds and starts
+make operator-key   # prints a key that manages tenants
+```
+
+Open <http://localhost:8000> and sign in with that key. Create a tenant, copy the key for its first
+administrator, then sign out and back in with it. The overview page takes it from there.
+
+**For real use**, put an HTTPS reverse proxy in front, set `MJOLNIR_PUBLIC_URL` and
+`MJOLNIR_UI_URL` in `.env` before creating the first CA, and set up single sign-on under *Access*.
+
+### Single sign-on
+
+Register Mjolnir with your provider as a web application, using the redirect address shown under
+*Access*. For **Microsoft Entra**:
+
+- The issuer is `https://login.microsoftonline.com/<directory ID>/v2.0`.
+- Create app roles in the registration (for example `Mjolnir.Admin`), assign people or groups to
+  them, and leave the claim set to `roles`.
+
+For providers that send groups instead, use the name of that claim, often `groups`. If your
+provider's own certificate comes from a private CA, point `SSL_CERT_FILE` in the backend at a
+bundle that includes it.
+
+## Try the API
+
+The same, from the command line. Needs `curl` and `jq` too. Run it in bash from the repository root.
 
 ```bash
 make up                         # creates .env with random secrets, builds and starts
@@ -100,6 +130,7 @@ passphrase means losing every CA.
 ```bash
 cd backend && python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]" && cd ..
 make test lint
+cd frontend && npm ci && npm test && npm run dev    # http://localhost:5173, uses the API on :8000
 ```
 
 ## License

@@ -249,6 +249,7 @@ def test_audit_log_records_and_detects_tampering(client, acme, sync_engine):
     ]
     check = client.get("/api/audit/verify", headers=acme.all).json()
     assert check == {"intact": True, "events": 8, "head": events[-1]["hash"], "broken_at": None}
+    assert client.get("/api/audit/last", headers=acme.all).json() == {"last": 8}
 
     with sync_engine.begin() as conn:
         conn.execute(text("UPDATE audit_events SET details = '{}' WHERE seq = 6"))

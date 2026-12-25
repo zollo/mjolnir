@@ -40,6 +40,68 @@ class TenantOut(Out):
     created_at: datetime
 
 
+class MeOut(BaseModel):
+    name: str
+    kind: str = Field(description="user, key or operator")
+    roles: list[Role]
+    tenant: TenantOut | None = Field(description="Empty for the operator.")
+    public_url: str
+    acme_url: str
+    fips_algorithms_only: bool
+
+
+class SummaryOut(BaseModel):
+    valid: int
+    expiring: int = Field(description="Valid, with less than 30 days left.")
+    expired: int
+    revoked: int
+    cas: int
+
+
+Group = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class SsoSettings(Out):
+    issuer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+    client_id: Group
+    role_claim: Group = Field(
+        default="roles", description="The token claim with someone's groups or roles."
+    )
+    role_map: dict[Group, list[Role]] = Field(
+        default={}, max_length=200, description="What each group or role is worth here."
+    )
+    default_roles: list[Role] = Field(
+        default=[], description="Given to everyone who can sign in. Empty: only mapped people."
+    )
+    enabled: bool = True
+
+
+class SsoIn(SsoSettings):
+    model_config = ConfigDict(extra="forbid")
+
+    client_secret: Annotated[str, StringConstraints(max_length=500)] | None = Field(
+        default=None, description="Leave out to keep the current one."
+    )
+
+
+class SsoOut(BaseModel):
+    redirect_uri: str
+    settings: SsoSettings | None
+
+
+class UserIn(In):
+    disabled: bool
+
+
+class UserOut(Out):
+    id: uuid.UUID
+    email: str
+    name: str
+    roles: list[Role]
+    last_login_at: datetime
+    disabled_at: datetime | None
+
+
 class KeyIn(In):
     name: Name
     roles: set[Role] = Field(min_length=1)
@@ -263,6 +325,10 @@ class AuditEventOut(Out):
     details: dict[str, Any]
     previous_hash: str
     hash: str
+
+
+class AuditLastOut(BaseModel):
+    last: int
 
 
 class AuditCheckOut(BaseModel):
