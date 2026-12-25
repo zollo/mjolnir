@@ -10,9 +10,10 @@ from typing import Annotated, Any
 from cryptography import x509
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from mjolnir.models import CARequest, Certificate, CertificateAuthority, Role
+from mjolnir.models import CARequest, Certificate, CertificateAuthority, Role, User
 from mjolnir.pki.constraints import PermittedNames, permitted_names
 from mjolnir.pki.templates import TemplateSpec
+from mjolnir.services.accounts import LOCAL
 from mjolnir.services.authority import EXTERNAL, to_pem
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -48,6 +49,7 @@ class MeOut(BaseModel):
     public_url: str
     acme_url: str
     fips_algorithms_only: bool
+    has_password: bool = Field(description="Signs in with a local account.")
 
 
 class SummaryOut(BaseModel):
@@ -90,16 +92,36 @@ class SsoOut(BaseModel):
 
 
 class UserIn(In):
-    disabled: bool
+    email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
+    name: Name
+    roles: set[Role] = Field(min_length=1)
 
 
-class UserOut(Out):
+class UserUpdate(In):
+    disabled: bool | None = None
+    roles: Annotated[set[Role], Field(min_length=1)] | None = Field(
+        default=None, description="Local accounts only."
+    )
+
+
+class UserOut(BaseModel):
     id: uuid.UUID
     email: str
     name: str
     roles: list[Role]
-    last_login_at: datetime
+    local: bool = Field(description="Signs in with a password, not single sign-on.")
+    last_login_at: datetime | None
     disabled_at: datetime | None
+
+    @classmethod
+    def of(cls, user: User) -> UserOut:
+        fields = {f: getattr(user, f) for f in cls.model_fields if f != "local"}
+        return cls(**fields, local=user.issuer == LOCAL)
+
+
+class UserLinkOut(BaseModel):
+    user: UserOut
+    link: str = Field(description="For the person to choose a password. Works once, for 72 hours.")
 
 
 class KeyIn(In):

@@ -26,10 +26,11 @@ from zollo_platform.secretbox import SecretBox
 
 from mjolnir.config import settings
 from mjolnir.db import enter_tenant
-from mjolnir.errors import Invalid, NotFound
+from mjolnir.errors import Invalid
 from mjolnir.models import BrowserSession, IdentityProvider, Role, Tenant, User
 from mjolnir.services import access, audit
 from mjolnir.services.access import Caller
+from mjolnir.services.accounts import LOCAL
 from mjolnir.services.validation import is_blocked
 
 log = logging.getLogger(__name__)
@@ -148,12 +149,10 @@ async def save_provider(
     provider.role_map = {k: sorted(r.value for r in v) for k, v in new.role_map.items()}
     provider.default_roles = sorted(r.value for r in new.default_roles)
     provider.enabled = new.enabled
-    # Everyone signs in again under the new rules, except whoever is changing them.
-    await db.execute(
-        delete(BrowserSession).where(
-            BrowserSession.user_id.is_not(None), BrowserSession.user_id != caller.key_id
-        )
-    )
+    # Everyone who came in this way does so again under the new rules, except whoever is
+    # changing them.
+    others = select(User.id).where(User.issuer != LOCAL, User.id != caller.key_id)
+    await db.execute(delete(BrowserSession).where(BrowserSession.user_id.in_(others)))
     await db.flush()
     await audit.record(
         db, caller.tenant_id, caller.actor, "sso.updated", provider.id,
@@ -338,24 +337,3 @@ async def _sign_in(db: AsyncSession, provider: IdentityProvider, claims: dict[st
 
 async def list_users(db: AsyncSession) -> list[User]:
     return list(await db.scalars(select(User).order_by(User.email, User.name)))
-
-
-async def set_disabled(
-    db: AsyncSession, caller: Caller, user_id: uuid.UUID, disabled: bool
-) -> User:
-    user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
-    if user is None:
-        raise NotFound("No such person")
-    if disabled and user.id == caller.key_id:
-        raise Invalid("You can't disable yourself")
-    if disabled != (user.disabled_at is not None):
-        user.disabled_at = datetime.now(UTC) if disabled else None
-        if disabled:
-            await db.execute(delete(BrowserSession).where(BrowserSession.user_id == user.id))
-        await db.flush()
-        await audit.record(
-            db, caller.tenant_id, caller.actor,
-            "user.disabled" if disabled else "user.enabled", user.id, email=user.email,
-        )
-    await db.commit()
-    return user

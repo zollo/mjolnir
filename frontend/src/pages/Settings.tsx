@@ -2,7 +2,8 @@ import { useState } from "react";
 import { LuPlus, LuTrash2 } from "react-icons/lu";
 import { api } from "../api";
 import { date, dateTime } from "../lib";
-import type { ApiKey, Role, Sso, SsoSettings, User } from "../types";
+import { useMe } from "../session";
+import type { ApiKey, Role, Sso, SsoSettings, User, UserLink } from "../types";
 import {
   Alert, Button, Check, Dialog, Empty, Facts, Form, Loaded, message, Page, RoleChoices, Secret, Text, useLoad,
 } from "../ui";
@@ -11,8 +12,8 @@ export default function Settings() {
   return (
     <Page title="Access" intro="Who can use Mjolnir, and what they may do.">
       <div className="stack">
-        <SingleSignOn />
         <People />
+        <SingleSignOn />
         <Keys />
       </div>
     </Page>
@@ -149,47 +150,146 @@ function EditSso(props: { settings: SsoSettings | null; redirectUri: string; onC
 }
 
 function People() {
+  const me = useMe();
   const state = useLoad(() => api.get<User[]>("/users"));
   const [error, setError] = useState<string | null>(null);
-  async function toggle(user: User) {
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<User | null>(null);
+  const [link, setLink] = useState<UserLink | null>(null);
+
+  async function run(action: () => Promise<unknown>) {
     try {
-      await api.put(`/users/${user.id}`, { disabled: !user.disabled_at });
+      await action();
       setError(null);
     } catch (e) {
       setError(message(e));
     }
     await state.reload();
   }
+
   return (
     <section className="panel">
-      <header><h2>People</h2></header>
+      <header>
+        <h2>People</h2>
+        <Button onClick={() => setCreating(true)}><LuPlus aria-hidden /> New person</Button>
+      </header>
       {error && <Alert>{error}</Alert>}
       <Loaded of={state}>
         {(users) =>
           users.length === 0 ? (
-            <p className="muted">People show up here after they sign in with single sign-on for the first time.</p>
+            <p className="muted">
+              Create an account here, or set up single sign-on. People who use that show up after they sign in once.
+            </p>
           ) : (
             <div className="table">
               <table>
-                <thead><tr><th>Name</th><th>Roles</th><th>Last sign-in</th><th /></tr></thead>
+                <thead><tr><th>Name</th><th>Roles</th><th>Signs in with</th><th>Last sign-in</th><th /></tr></thead>
                 <tbody>
-                  {users.map((u) => (
-                    <tr key={u.id}>
-                      <td>{u.name}<br /><span className="muted small">{u.email}</span></td>
-                      <td>{u.disabled_at ? <span className="badge revoked">Disabled</span> : u.roles.join(", ")}</td>
-                      <td>{dateTime(u.last_login_at)}</td>
-                      <td className="end">
-                        <Button className="small" onClick={() => toggle(u)}>{u.disabled_at ? "Enable" : "Disable"}</Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {users.map((u) => {
+                    const self = me.kind === "user" && me.name === u.email && u.local === me.has_password;
+                    return (
+                      <tr key={u.id}>
+                        <td>{u.name}<br /><span className="muted small">{u.email}</span></td>
+                        <td>{u.disabled_at ? <span className="badge revoked">Disabled</span> : u.roles.join(", ")}</td>
+                        <td>{u.local ? "Password" : "Single sign-on"}</td>
+                        <td>{u.last_login_at ? dateTime(u.last_login_at) : <span className="muted">Never</span>}</td>
+                        <td className="end">
+                          <div className="actions" style={{ justifyContent: "flex-end" }}>
+                            {u.local && !u.disabled_at && !self && (
+                              <>
+                                <Button className="small" onClick={() => setEditing(u)}>Roles</Button>
+                                <Button
+                                  className="small"
+                                  onClick={() => run(async () => setLink(await api.post<UserLink>(`/users/${u.id}/password-link`)))}
+                                >
+                                  Password link
+                                </Button>
+                              </>
+                            )}
+                            {self ? <span className="muted">You</span> : (
+                              <Button className="small" onClick={() => run(() => api.put(`/users/${u.id}`, { disabled: !u.disabled_at }))}>
+                                {u.disabled_at ? "Enable" : "Disable"}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )
         }
       </Loaded>
+      {creating && <NewPerson path="/users" onClose={() => setCreating(false)} onDone={state.reload} />}
+      {editing && (
+        <EditRoles
+          user={editing}
+          onClose={() => setEditing(null)}
+          onDone={async () => {
+            setEditing(null);
+            await state.reload();
+          }}
+        />
+      )}
+      {link && <Dialog title="Password link" onClose={() => setLink(null)}><LinkFor {...link} /></Dialog>}
     </section>
+  );
+}
+
+function LinkFor({ user, link }: UserLink) {
+  return (
+    <>
+      <p>
+        Send this link to {user.name} in a private message. It lets them choose a password, works once, and expires
+        after 72 hours. Whoever opens it first gets the account.
+      </p>
+      <Secret label="Link" value={link} />
+    </>
+  );
+}
+
+function EditRoles(props: { user: User; onClose: () => void; onDone: () => void }) {
+  const [roles, setRoles] = useState<Role[]>(props.user.roles);
+  return (
+    <Dialog title={`Roles of ${props.user.name}`} onClose={props.onClose}>
+      <Form
+        submit="Save"
+        onCancel={props.onClose}
+        onSubmit={async () => {
+          await api.put(`/users/${props.user.id}`, { roles });
+          props.onDone();
+        }}
+      >
+        <RoleChoices value={roles} onChange={setRoles} />
+      </Form>
+    </Dialog>
+  );
+}
+
+export function NewPerson(props: { path: string; initial?: Role[]; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [roles, setRoles] = useState<Role[]>(props.initial ?? []);
+  const [made, setMade] = useState<UserLink | null>(null);
+  return (
+    <Dialog title={made ? "Account created" : "New person"} onClose={props.onClose}>
+      {made ? <LinkFor {...made} /> : (
+        <Form
+          submit="Create account"
+          onCancel={props.onClose}
+          onSubmit={async () => {
+            setMade(await api.post<UserLink>(props.path, { name, email, roles }));
+            props.onDone();
+          }}
+        >
+          <Text label="Name" value={name} onChange={setName} required maxLength={100} />
+          <Text label="Email" type="email" value={email} onChange={setEmail} required maxLength={255} hint="They sign in with this" />
+          <RoleChoices value={roles} onChange={setRoles} />
+        </Form>
+      )}
+    </Dialog>
   );
 }
 

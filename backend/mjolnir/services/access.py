@@ -182,6 +182,12 @@ async def own_tenant(db: AsyncSession, caller: Caller) -> Tenant | None:
     return await db.get_one(Tenant, caller.tenant_id) if caller.tenant_id else None
 
 
+async def is_local(db: AsyncSession, caller: Caller) -> bool:
+    if caller.kind != "user":
+        return False
+    return (await db.get_one(User, caller.key_id)).password_hash is not None
+
+
 async def list_keys(db: AsyncSession) -> list[ApiKey]:
     return list(await db.scalars(select(ApiKey).order_by(ApiKey.created_at)))
 

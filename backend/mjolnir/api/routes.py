@@ -19,7 +19,7 @@ from mjolnir.db import enter_tenant, get_db
 from mjolnir.errors import Forbidden
 from mjolnir.models import AuditEvent, IdentityProvider, Role
 from mjolnir.pki.templates import PRESETS, TemplateSpec
-from mjolnir.services import access, acme, audit, authority, inventory, sso, templates
+from mjolnir.services import access, accounts, acme, audit, authority, inventory, sso, templates
 from mjolnir.services.access import Caller
 
 
@@ -65,6 +65,7 @@ async def me(caller: Annotated[Caller, Depends(get_caller)], db: Db) -> s.MeOut:
         public_url=settings.public_url.rstrip("/"),
         acme_url=(settings.acme_url or settings.public_url).rstrip("/"),
         fips_algorithms_only=settings.fips_algorithms_only,
+        has_password=await access.is_local(db, caller),
     )
 
 
@@ -95,6 +96,16 @@ async def create_tenant_key(slug: str, body: s.KeyIn, caller: Operator, db: Db) 
     tenant = await access.tenant_by_slug(db, slug)
     key, token = await access.create_key(db, caller, tenant.id, body.name, body.roles)
     return s.NewKeyOut(**s.KeyOut.model_validate(key).model_dump(), token=token)
+
+
+@api.post(
+    "/tenants/{slug}/users", status_code=201, tags=["tenants"], operation_id="create_tenant_user"
+)
+async def create_tenant_user(slug: str, body: s.UserIn, caller: Operator, db: Db) -> s.UserLinkOut:
+    """Create a local account in a tenant, normally its first administrator."""
+    tenant = await access.tenant_by_slug(db, slug)
+    user, link = await accounts.create(db, caller, tenant.id, body.email, body.name, body.roles)
+    return s.UserLinkOut(user=s.UserOut.of(user), link=link)
 
 
 # ── API keys ────────────────────────────────────────────────────────────
@@ -352,16 +363,35 @@ async def save_sso(body: s.SsoIn, caller: Admin, db: Db) -> s.SsoOut:
     return _sso_out(await sso.save_provider(db, caller, sso.ProviderSettings(**fields)))
 
 
-@api.get("/users", tags=["sign-in"], operation_id="list_users")
+@api.get("/users", tags=["people"], operation_id="list_users")
 async def list_users(_: Admin, db: Db) -> list[s.UserOut]:
-    """People who have signed in with single sign-on."""
-    return [s.UserOut.model_validate(u) for u in await sso.list_users(db)]
+    """Local accounts, and everyone who has signed in with single sign-on."""
+    return [s.UserOut.of(u) for u in await sso.list_users(db)]
 
 
-@api.put("/users/{user_id}", tags=["sign-in"], operation_id="update_user")
-async def update_user(user_id: uuid.UUID, body: s.UserIn, caller: Admin, db: Db) -> s.UserOut:
-    """Disable someone, signing them out everywhere, or let them back in."""
-    return s.UserOut.model_validate(await sso.set_disabled(db, caller, user_id, body.disabled))
+@api.post("/users", status_code=201, tags=["people"], operation_id="create_user")
+async def create_user(body: s.UserIn, caller: Admin, db: Db) -> s.UserLinkOut:
+    """Create a local account. Give the person the link; they choose their own password."""
+    user, link = await accounts.create(
+        db, caller, caller.tenant_id, body.email, body.name, body.roles
+    )
+    return s.UserLinkOut(user=s.UserOut.of(user), link=link)
+
+
+@api.post("/users/{user_id}/password-link", tags=["people"], operation_id="create_password_link")
+async def create_password_link(user_id: uuid.UUID, caller: Admin, db: Db) -> s.UserLinkOut:
+    """A new link, for a forgotten password. Earlier links stop working."""
+    user, link = await accounts.new_link(db, caller, user_id)
+    return s.UserLinkOut(user=s.UserOut.of(user), link=link)
+
+
+@api.put("/users/{user_id}", tags=["people"], operation_id="update_user")
+async def update_user(
+    user_id: uuid.UUID, body: s.UserUpdate, caller: Admin, db: Db
+) -> s.UserOut:
+    """Change a local account's roles, or disable anyone, signing them out everywhere."""
+    user = await accounts.update(db, caller, user_id, disabled=body.disabled, roles=body.roles)
+    return s.UserOut.of(user)
 
 
 # ── Audit log ───────────────────────────────────────────────────────────

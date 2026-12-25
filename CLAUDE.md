@@ -22,7 +22,7 @@ migration and run `alembic upgrade head && alembic check`.
 - A CA with `key_provider` "external" was imported (an offline root): Mjolnir can't sign with it,
   and its CRLs are uploaded. `ca_requests` holds CAs waiting for an offline root's signature.
 - OCSP answers are signed by a responder key per CA, replaced every 15 days on demand.
-- `services/sso.py` is the OpenID Connect sign-in, `api/auth.py` the cookies and `get_caller`.
+- `services/accounts.py` holds local accounts, `services/sso.py` the OpenID Connect sign-in, `api/auth.py` the cookies and `get_caller`.
   Browser sessions live in `sessions` (hashed) and belong to a person or an API key. Cookie
   requests that change something need the `X-Mjolnir-Request` header (CSRF).
 - `db.py`: `enter_tenant` scopes a session to a tenant. Each transaction then runs as the

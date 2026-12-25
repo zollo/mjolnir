@@ -74,7 +74,8 @@ class IdentityProvider(UUIDMixin, TimestampMixin, TenantOwned, Base):
 
 
 class User(UUIDMixin, TimestampMixin, TenantOwned, Base):
-    """Someone who signed in with single sign-on. The provider owns who they are."""
+    """A person: with a local account (issuer "local", see services/accounts.py), or known
+    from single sign-on, where the provider owns who they are."""
 
     __tablename__ = "users"
     __table_args__ = (UniqueConstraint("tenant_id", "issuer", "subject"),)
@@ -84,8 +85,14 @@ class User(UUIDMixin, TimestampMixin, TenantOwned, Base):
     email: Mapped[str] = mapped_column(String(320))
     name: Mapped[str] = mapped_column(String(200))
     roles: Mapped[list[str]] = mapped_column(ARRAY(String(20)))
-    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Local accounts only.
+    password_hash: Mapped[str | None] = mapped_column(String(200))
+    setup_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    setup_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class BrowserSession(UUIDMixin, TimestampMixin, Base):

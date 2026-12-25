@@ -4,11 +4,12 @@ import { api } from "../api";
 import { date } from "../lib";
 import type { Tenant } from "../types";
 import { Button, Dialog, Empty, Form, Loaded, Page, Text, useLoad } from "../ui";
-import { NewKey } from "./Settings";
+import { NewKey, NewPerson } from "./Settings";
 
 export default function Tenants() {
   const state = useLoad(() => api.get<Tenant[]>("/tenants"));
   const [creating, setCreating] = useState(false);
+  const [adminFor, setAdminFor] = useState<Tenant | null>(null);
   const [keyFor, setKeyFor] = useState<Tenant | null>(null);
   return (
     <Page
@@ -19,7 +20,7 @@ export default function Tenants() {
       <Loaded of={state}>
         {(tenants) =>
           tenants.length === 0 ? (
-            <Empty title="No tenants yet">Create one, then a key for its first administrator.</Empty>
+            <Empty title="No tenants yet">Create one, then an account for its first administrator.</Empty>
           ) : (
             <div className="table">
               <table>
@@ -30,7 +31,12 @@ export default function Tenants() {
                       <td>{t.name}</td>
                       <td><code>{t.slug}</code></td>
                       <td>{date(t.created_at)}</td>
-                      <td className="end"><Button className="small" onClick={() => setKeyFor(t)}>New admin key</Button></td>
+                      <td className="end">
+                        <div className="actions" style={{ justifyContent: "flex-end" }}>
+                          <Button className="small" onClick={() => setAdminFor(t)}>New administrator</Button>
+                          <Button className="small" onClick={() => setKeyFor(t)}>New API key</Button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -45,8 +51,16 @@ export default function Tenants() {
           onDone={async (tenant) => {
             setCreating(false);
             await state.reload();
-            setKeyFor(tenant);
+            setAdminFor(tenant);
           }}
+        />
+      )}
+      {adminFor && (
+        <NewPerson
+          path={`/tenants/${adminFor.slug}/users`}
+          initial={["admin", "issuer", "auditor"]}
+          onClose={() => setAdminFor(null)}
+          onDone={() => {}}
         />
       )}
       {keyFor && (

@@ -20,6 +20,7 @@ export interface Me {
   public_url: string;
   acme_url: string;
   fips_algorithms_only: boolean;
+  has_password: boolean;
 }
 
 export interface Summary {
@@ -162,6 +163,12 @@ export interface User {
   email: string;
   name: string;
   roles: Role[];
-  last_login_at: string;
+  local: boolean;
+  last_login_at: string | null;
   disabled_at: string | null;
+}
+
+export interface UserLink {
+  user: User;
+  link: string;
 }
