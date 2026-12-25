@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mjolnir
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make init first}
+      POSTGRES_DB: mjolnir
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mjolnir -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      MJOLNIR_ENV: production
+      MJOLNIR_PUBLIC_URL: ${MJOLNIR_PUBLIC_URL:-http://localhost:8000}
+      MJOLNIR_KEY_PASSPHRASE: ${MJOLNIR_KEY_PASSPHRASE:?run make init first}
+      MJOLNIR_FIPS_ALGORITHMS_ONLY: ${MJOLNIR_FIPS_ALGORITHMS_ONLY:-false}
+      POSTGRES_HOST: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make init first}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      # This machine only. Put a TLS reverse proxy in front before opening it up: API keys
+      # travel in the Authorization header.
+      - "127.0.0.1:${MJOLNIR_PORT:-8000}:8000"
+    volumes:
+      - keys:/var/lib/mjolnir/keys
+
+volumes:
+  pgdata:
+  # The CA private keys. Back this up together with MJOLNIR_KEY_PASSPHRASE: losing either one
+  # means losing every CA.
+  keys:

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mjolnir-ca"
+version = "0.0.1"
+description = "Mjolnir: an open source, multi-tenant private certificate authority"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    "fastapi==0.143.3",
+    "uvicorn[standard]==0.54.0",
+    "pydantic==2.14.1",
+    "pydantic-settings==2.16.0",
+    "sqlalchemy[asyncio]==2.1.5",
+    "asyncpg==0.32.0",
+    "alembic==1.20.0",
+    "psycopg2-binary==2.9.13",
+    "cryptography==51.0.1",
+    "prometheus-client==0.26.0",
+    # Shared Zollo Platform building blocks (DB, errors, health, API keys, logging).
+    "zollo-platform @ https://github.com/zollo/platform/releases/download/py-v0.1.1/zollo_platform-0.1.1-py3-none-any.whl",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.1.1", "ruff==0.17.1", "httpx2==2.16.2"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008", "UP037"]
+
+[tool.ruff.lint.per-file-ignores]
+"mjolnir/migrations/**" = ["E501", "I001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["mjolnir*"]
+
+[tool.setuptools.package-data]
+mjolnir = ["migrations/*.mako"]

@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Secrets and key material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keys/
+
+.idea/
+.vscode/
+.DS_Store
+*.log
+
+# Output of the README walkthrough
+*.local/
