@@ -18,6 +18,8 @@ dependencies = [
     "alembic==1.20.0",
     "psycopg2-binary==2.9.13",
     "cryptography==51.0.1",
+    # ACME dns-01 checks.
+    "dnspython==2.9.2",
     "prometheus-client==0.26.0",
     # Shared Zollo Platform building blocks (DB, errors, health, API keys, logging).
     "zollo-platform @ https://github.com/zollo/platform/releases/download/py-v0.1.1/zollo_platform-0.1.1-py3-none-any.whl",

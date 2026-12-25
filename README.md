@@ -2,7 +2,7 @@
 
 An open source, multi-tenant private certificate authority, with post-quantum (ML-DSA) support.
 
-> **Early development.** The core engine works; there is no ACME, web UI or SSO yet. It has had
+> **Early development.** The core engine and ACME work; there is no web UI or SSO yet. It has had
 > no outside security review. Don't use it for production certificates.
 
 ## What works today
@@ -12,6 +12,9 @@ An open source, multi-tenant private certificate authority, with post-quantum (M
   encrypted files, never in the database.
 - **Templates** that decide which names, key types, usages and lifetimes a CA will sign.
 - **Issuing from a CSR, revocation and CRLs.**
+- **ACME**, so clients such as certbot get and renew certificates on their own: http-01, dns-01
+  and tls-alpn-01 checks, wildcards, IP addresses, one-time access keys (EAB) and renewal hints
+  (ARI).
 - **A tamper-evident audit log**: a hash chain per tenant that the app can add to but not change.
 - **A REST API** with separate admin, issuer and auditor roles. Interactive docs at `/docs`.
 
@@ -45,6 +48,28 @@ jq -r .certificate_pem demo.local/www.json > demo.local/www.crt
 openssl verify -CAfile demo.local/root.crt -untrusted demo.local/chain.crt demo.local/www.crt
 api $KEY audit/verify
 ```
+
+### Automatic certificates (ACME)
+
+An ACME endpoint offers one CA and template to ACME clients. Each new client needs a one-time
+access key. Continuing from above:
+
+```bash
+EP=$(api $KEY acme/endpoints -d "{\"name\": \"web\", \"ca_id\": \"$CA\", \"template_id\": \"$TPL\"}" | jq -r .id)
+api $KEY acme/endpoints/$EP/access-keys -d '{"name": "web server 1"}'     # id = kid, hmac_key
+```
+
+Then on the web server, with Mjolnir's address in place of `pki.example.com`:
+
+```bash
+certbot certonly --standalone -d www.example.com --server https://pki.example.com/acme/demo/web/directory \
+  --eab-kid <id> --eab-hmac-key <hmac_key>
+```
+
+Put an HTTPS reverse proxy in front and set `MJOLNIR_ACME_URL` to its address. Some clients, such
+as lego, refuse plain http. Mjolnir must be able to reach the names it checks on port 80 (http-01) or
+443 (tls-alpn-01), or look them up in DNS (dns-01). It never connects to its own machine or to
+link-local addresses.
 
 **Back up** the `keys` volume, the database and `MJOLNIR_KEY_PASSPHRASE`. Losing the keys or the
 passphrase means losing every CA.

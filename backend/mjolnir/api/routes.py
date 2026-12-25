@@ -19,7 +19,7 @@ from mjolnir.db import enter_tenant, get_db
 from mjolnir.errors import Forbidden
 from mjolnir.models import AuditEvent, Role
 from mjolnir.pki.templates import PRESETS, TemplateSpec
-from mjolnir.services import access, audit, authority, templates
+from mjolnir.services import access, acme, audit, authority, templates
 from mjolnir.services.access import Caller
 
 bearer = HTTPBearer(auto_error=False, description="An API key (mjolnir_…).")
@@ -201,6 +201,62 @@ async def revoke_certificate(
         caller.require(Role.admin)
     reason = x509.ReasonFlags[body.reason.value]
     return s.CertificateOut.of(await authority.revoke(db, caller, certificate_id, reason))
+
+
+# ── ACME endpoints ──────────────────────────────────────────────────────
+
+
+@api.post("/acme/endpoints", status_code=201, tags=["acme"], operation_id="create_acme_endpoint")
+async def create_acme_endpoint(body: s.AcmeEndpointIn, caller: Admin, db: Db) -> s.AcmeEndpointOut:
+    """Offer a CA and template over ACME, at `/acme/{tenant}/{name}/directory`."""
+    endpoint = await acme.create_endpoint(db, caller, **body.model_dump())
+    return s.AcmeEndpointOut.model_validate(endpoint)
+
+
+@api.get("/acme/endpoints", tags=["acme"], operation_id="list_acme_endpoints")
+async def list_acme_endpoints(_: Member, db: Db) -> list[s.AcmeEndpointOut]:
+    return [s.AcmeEndpointOut.model_validate(e) for e in await acme.list_endpoints(db)]
+
+
+@api.put("/acme/endpoints/{endpoint_id}", tags=["acme"], operation_id="update_acme_endpoint")
+async def update_acme_endpoint(
+    endpoint_id: uuid.UUID, body: s.AcmeEndpointUpdate, caller: Admin, db: Db
+) -> s.AcmeEndpointOut:
+    endpoint = await acme.update_endpoint(db, caller, endpoint_id, **body.model_dump())
+    return s.AcmeEndpointOut.model_validate(endpoint)
+
+
+@api.post(
+    "/acme/endpoints/{endpoint_id}/access-keys",
+    status_code=201,
+    tags=["acme"],
+    operation_id="create_acme_access_key",
+)
+async def create_acme_access_key(
+    endpoint_id: uuid.UUID, body: s.AccessKeyIn, caller: Admin, db: Db
+) -> s.NewAccessKeyOut:
+    """A one-time key (EAB) for registering one ACME client."""
+    key, secret = await acme.create_access_key(db, caller, endpoint_id, body.name)
+    return s.NewAccessKeyOut(**s.AccessKeyOut.model_validate(key).model_dump(), hmac_key=secret)
+
+
+@api.get(
+    "/acme/endpoints/{endpoint_id}/access-keys", tags=["acme"], operation_id="list_acme_access_keys"
+)
+async def list_acme_access_keys(endpoint_id: uuid.UUID, _: Admin, db: Db) -> list[s.AccessKeyOut]:
+    return [s.AccessKeyOut.model_validate(k) for k in await acme.list_access_keys(db, endpoint_id)]
+
+
+@api.delete(
+    "/acme/access-keys/{key_id}",
+    status_code=204,
+    tags=["acme"],
+    operation_id="revoke_acme_access_key",
+)
+async def revoke_acme_access_key(key_id: uuid.UUID, caller: Admin, db: Db):
+    """Revoke an access key and shut out the client that used it."""
+    await acme.revoke_access_key(db, caller, key_id)
+    return Response(status_code=204)
 
 
 # ── Audit log ───────────────────────────────────────────────────────────

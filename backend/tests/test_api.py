@@ -272,3 +272,18 @@ def test_fips_algorithm_switch(acme, monkeypatch):
     acme.ca("b", algorithm="ml-dsa-65")
     spec = {"extended_key_usage": ["server_auth"], "key_algorithms": ["ed25519"]}
     acme.post("/api/templates", {"name": "t", "spec": spec}, 422)
+
+
+def test_every_table_is_isolated(sync_engine):
+    """A new tenant table without row-level security must not slip through."""
+    with sync_engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT c.relname, c.relrowsecurity, count(p.polname) FROM pg_class c"
+                " LEFT JOIN pg_policy p ON p.polrelid = c.oid"
+                " WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace"
+                " AND c.relname <> 'alembic_version' GROUP BY 1, 2"
+            )
+        ).all()
+    assert len(rows) >= 13
+    assert [r for r in rows if not (r[1] and r[2])] == []

@@ -121,3 +121,93 @@ class AuditEvent(TenantOwned, Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSONB)
     previous_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+
+
+# ── ACME ────────────────────────────────────────────────────────────────
+
+
+class AcmeEndpoint(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    """An ACME directory: certificates from one CA under one template."""
+
+    __tablename__ = "acme_endpoints"
+    __table_args__ = (UniqueConstraint("tenant_id", "name"),)
+
+    name: Mapped[str] = mapped_column(String(40))
+    ca_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("cas.id"))
+    template_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("templates.id"))
+    # New accounts must present an access key (external account binding).
+    access_key_required: Mapped[bool] = mapped_column(default=True)
+    enabled: Mapped[bool] = mapped_column(default=True)
+
+
+class AcmeAccount(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    __tablename__ = "acme_accounts"
+    __table_args__ = (UniqueConstraint("endpoint_id", "thumbprint"),)
+
+    endpoint_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("acme_endpoints.id"))
+    jwk: Mapped[dict[str, str]] = mapped_column(JSONB)
+    thumbprint: Mapped[str] = mapped_column(String(43))
+    contact: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="valid")
+
+
+class AcmeAccessKey(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    """An external account binding key. It admits one account, then its secret is erased."""
+
+    __tablename__ = "acme_access_keys"
+
+    endpoint_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("acme_endpoints.id"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    secret: Mapped[str | None] = mapped_column(Text)  # encrypted
+    account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("acme_accounts.id"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AcmeNonce(TenantOwned, Base):
+    __tablename__ = "acme_nonces"
+
+    nonce: Mapped[str] = mapped_column(String(43), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class AcmeOrder(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    __tablename__ = "acme_orders"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("acme_accounts.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    identifiers: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    certificate_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("certificates.id"), index=True
+    )
+    # The certificate this order renews (RFC 9773).
+    replaces_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("certificates.id"), index=True
+    )
+
+
+class AcmeAuthorization(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    __tablename__ = "acme_authorizations"
+
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("acme_orders.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # dns | ip
+    name: Mapped[str] = mapped_column(String(255))  # without the "*." of a wildcard
+    wildcard: Mapped[bool]
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+
+
+class AcmeChallenge(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    __tablename__ = "acme_challenges"
+
+    authorization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("acme_authorizations.id"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(20))
+    token: Mapped[str] = mapped_column(String(43))
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))

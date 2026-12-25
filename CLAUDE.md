@@ -15,6 +15,9 @@ migration and run `alembic upgrade head && alembic check`.
   `keys.py` (key providers), `templates.py` (what may be signed), `issue.py` (build and sign).
 - `services/`: all logic, raising `errors.MjolnirError` subclasses. `api/routes.py` stays thin and
   checks roles.
+- `services/acme.py` holds the ACME logic, `api/acme.py` the protocol (signed requests, nonces,
+  problem documents), `pki/jose.py` the signatures and `services/validation.py` the name checks.
+  Checks run as background tasks in the API process.
 - `db.py`: `enter_tenant` scopes a session to a tenant. Each transaction then runs as the
   `mjolnir_app` role with `mjolnir.tenant_id` set, and row-level security does the rest.
 
@@ -29,4 +32,6 @@ migration and run `alembic upgrade head && alembic check`.
 - Key providers return an object shaped like a pyca private key. pyca accepts subclasses of its
   key ABCs that sign elsewhere, which is how an HSM provider fits in (tried with SoftHSM, P-384).
 - Apache 2.0: no GPL or AGPL dependencies.
+- Anything that connects to an address a client chose goes through `validation._connect`, which
+  blocks loopback and link-local, and must not report what the other side answered.
 - PostgreSQL only; there is no SQLite mode.
