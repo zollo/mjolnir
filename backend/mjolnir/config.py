@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # here: CRLs and CA certificates are signed, and fetching them over TLS can loop.
     public_url: str = Field(default="http://localhost:8000", alias="MJOLNIR_PUBLIC_URL")
 
+    # Where ACME clients reach Mjolnir, if not the public URL. Many clients insist on https.
+    acme_url: str = Field(default="", alias="MJOLNIR_ACME_URL")
+
     # CA keys: encrypted files, never in the database.
     key_dir: str = Field(default="./keys", alias="MJOLNIR_KEY_DIR")
     key_passphrase: str = Field(default="change-me", alias="MJOLNIR_KEY_PASSPHRASE", repr=False)
@@ -27,6 +30,9 @@ class Settings(BaseSettings):
     # Refuse algorithms that FIPS 140-3 modules don't approve. This is a policy switch only:
     # it does not make the crypto library underneath a validated one.
     fips_algorithms_only: bool = Field(default=False, alias="MJOLNIR_FIPS_ALGORITHMS_ONLY")
+
+    # DNS servers for ACME dns-01 checks, comma-separated. Empty: the system's.
+    dns_resolvers: str = Field(default="", alias="MJOLNIR_DNS_RESOLVERS")
 
     postgres_user: str = Field(default="mjolnir", alias="POSTGRES_USER")
     postgres_password: str = Field(default="mjolnir", alias="POSTGRES_PASSWORD", repr=False)

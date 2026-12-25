@@ -107,6 +107,45 @@ class TemplateOut(Out):
     spec: TemplateSpec
 
 
+class AcmeEndpointIn(In):
+    name: Slug
+    ca_id: uuid.UUID
+    template_id: uuid.UUID
+    access_key_required: bool = Field(
+        default=True, description="New clients must present an access key (EAB) to register."
+    )
+
+
+class AcmeEndpointUpdate(In):
+    enabled: bool
+    access_key_required: bool
+
+
+class AcmeEndpointOut(Out):
+    id: uuid.UUID
+    name: str
+    ca_id: uuid.UUID
+    template_id: uuid.UUID
+    access_key_required: bool
+    enabled: bool
+
+
+class AccessKeyIn(In):
+    name: Name
+
+
+class AccessKeyOut(Out):
+    id: uuid.UUID = Field(description="The EAB key id (kid).")
+    name: str
+    account_id: uuid.UUID | None = Field(description="The ACME account that used it, if any.")
+    created_at: datetime
+    revoked_at: datetime | None
+
+
+class NewAccessKeyOut(AccessKeyOut):
+    hmac_key: str = Field(description="The EAB HMAC key, shown once. It admits one client.")
+
+
 class CertificateIn(In):
     ca_id: uuid.UUID
     template_id: uuid.UUID

@@ -1,0 +1,33 @@
+name: CI
+
+# Built from the Zollo Platform reusable workflows (zollo/platform .github/workflows).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    uses: zollo/platform/.github/workflows/python-ci.yml@main
+    with:
+      working-directory: backend
+      postgres-db: mjolnir
+      database-url-env: MJOLNIR_TEST_DATABASE_URL
+
+  security:
+    name: Security
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: zollo/platform/.github/workflows/security.yml@main

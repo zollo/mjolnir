@@ -45,7 +45,7 @@ def client(sync_engine):
     from mjolnir.main import app
 
     with sync_engine.begin() as conn:
-        conn.execute(text("TRUNCATE tenants, api_keys, cas, templates, certificates, audit_events"))
+        conn.execute(text("TRUNCATE tenants CASCADE"))
     with TestClient(app) as c:
         yield c
 

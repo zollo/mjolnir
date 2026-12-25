@@ -24,10 +24,11 @@ class Caller:
     name: str
     roles: frozenset[str]
     tenant_id: uuid.UUID | None  # None: the operator
+    kind: str = "key"  # or "acme", for an ACME account
 
     @property
     def actor(self) -> str:
-        kind = "key" if self.tenant_id else "operator"
+        kind = self.kind if self.tenant_id else "operator"
         return f"{kind}:{self.name}:{self.key_id}"
 
     def require(self, role: Role) -> None:

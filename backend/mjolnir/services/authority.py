@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -175,8 +176,11 @@ async def issue(
     ca_id: uuid.UUID,
     template_id: uuid.UUID,
     csr: str,
-    days: int | None,
+    days: int | None = None,
+    on_issued: Callable[[Certificate], None] | None = None,
 ) -> Certificate:
+    """Issue a certificate and commit. `on_issued` can change other rows in the same
+    transaction, so they and the certificate are saved together or not at all."""
     ca = await get(db, ca_id)
     template = await template_service.get(db, template_id)
     if ca.parent_id is None:
@@ -206,6 +210,9 @@ async def issue(
     )
     db.add(row)
     await db.flush()
+    if on_issued is not None:
+        on_issued(row)
+        await db.flush()
     await audit.record(
         db, caller.tenant_id, caller.actor, "certificate.issued", row.id,
         ca_id=str(ca.id),

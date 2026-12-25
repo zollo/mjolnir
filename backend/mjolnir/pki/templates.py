@@ -153,7 +153,7 @@ class TemplateSpec(BaseModel):
             raise Refused("The request's extensions could not be read") from exc
         if len(requested) > MAX_NAMES:
             raise Refused(f"A certificate can carry at most {MAX_NAMES} names")
-        alternative = list(dict.fromkeys(self._check(name) for name in requested))
+        alternative = list(dict.fromkeys(self.check(name) for name in requested))
         common_name = self._common_name(csr, alternative)
         if common_name is None and not alternative:
             raise Refused("The request names nothing this template would put in a certificate")
@@ -188,7 +188,8 @@ class TemplateSpec(BaseModel):
                 )
         return value
 
-    def _check(self, name: x509.GeneralName) -> x509.GeneralName:
+    def check(self, name: x509.GeneralName) -> x509.GeneralName:
+        """The name in the form it will be issued; `Refused` if it is not allowed."""
         if isinstance(name, x509.DNSName):
             return self._check_dns(name.value)
         if isinstance(name, x509.IPAddress):
