@@ -72,6 +72,12 @@ async def lineage(db: AsyncSession, ca: CertificateAuthority) -> list[Certificat
     return chain
 
 
+async def chain_certificates(
+    db: AsyncSession, ca: CertificateAuthority
+) -> list[x509.Certificate]:
+    return [x509.load_der_x509_certificate(c.certificate) for c in await lineage(db, ca)]
+
+
 async def _require_usable(db: AsyncSession, ca: CertificateAuthority) -> None:
     if any(c.revoked_at is not None for c in await lineage(db, ca)):
         raise Conflict("This CA, or one above it, has been revoked")
@@ -214,7 +220,7 @@ async def issue(
         raise Invalid("A root CA only signs other CAs. Create an intermediate CA to issue from")
     await _require_usable(db, ca)
     issuer = await _issuer(db, ca)
-    chain = [x509.load_der_x509_certificate(c.certificate) for c in await lineage(db, ca)]
+    chain = await chain_certificates(db, ca)
     spec = TemplateSpec.model_validate(template.spec)
     try:
         request = pki.check_request(csr, spec, days)
@@ -293,6 +299,8 @@ async def revoke(
     if row.subordinate_ca_id is not None:
         subordinate = await get(db, row.subordinate_ca_id, lock=True)
         subordinate.revoked_at = row.revoked_at
+    if row.certificate == ca.ocsp_certificate:
+        ca.ocsp_refresh_at = None  # stop answering with this responder
     await db.flush()
     await _publish_crl(db, ca)
     await audit.record(
@@ -472,6 +480,7 @@ async def _add_signed_elsewhere(
         key_ref=key_ref,
     )
     db.add(ca)
+    revoked: list[str] = []
     try:
         await db.flush()
         if parent is not None:
@@ -486,7 +495,7 @@ async def _add_signed_elsewhere(
             db.add(row)
             await db.flush()
             if parent.crl is not None:
-                await _apply_crl(db, parent, x509.load_der_x509_crl(parent.crl))
+                revoked = await _apply_crl(db, parent, x509.load_der_x509_crl(parent.crl))
     except IntegrityError:
         raise Conflict("A CA with this name or certificate already exists") from None
     await audit.record(
@@ -497,6 +506,7 @@ async def _add_signed_elsewhere(
         parent_id=str(parent.id) if parent else None,
         subject=certificate.subject.rfc4514_string(),
         serial=f"{certificate.serial_number:x}",
+        revoked=revoked,
     )
     return ca
 
@@ -515,6 +525,10 @@ async def import_external(
 ) -> CertificateAuthority:
     """Add a CA by its certificate only: an offline root, or an intermediate below one."""
     certificate, algorithm = _load(certificate_pem)
+    der = certificate.public_bytes(Encoding.DER)
+    existing = next((ca for ca in await list_all(db) if ca.certificate == der), None)
+    if existing is not None:
+        raise Conflict(f"This CA is already here, as {existing.name}")
     parent = None
     if not pki.is_issued_by(certificate, certificate):
         parent = await _find_parent(db, certificate)
@@ -538,6 +552,10 @@ async def create_request(
 ) -> CARequest:
     """Create a CA key here and a CSR for an offline root to sign."""
     chosen = _ca_algorithm(algorithm)
+    # Better to find out now than after the offline root has signed.
+    taken = {ca.name for ca in await list_all(db)} | {r.name for r in await list_requests(db)}
+    if name in taken:
+        raise Conflict(f"A CA or request called {name} already exists")
     provider = PROVIDERS[DEFAULT_PROVIDER]
     ref, key = await asyncio.to_thread(provider.generate, chosen)
     try:
@@ -620,8 +638,10 @@ async def _apply_crl(
     db: AsyncSession,
     ca: CertificateAuthority,
     crl: x509.CertificateRevocationList,
-) -> None:
-    """Mark the certificates a CRL lists as revoked, stopping any CA among them."""
+) -> list[str]:
+    """Mark the certificates a CRL lists as revoked, stopping any CA among them. Returns the
+    serials that are new, for the audit log."""
+    revoked = []
     rows = await db.scalars(
         select(Certificate)
         .where(Certificate.ca_id == ca.id, Certificate.revoked_at.is_(None))
@@ -637,10 +657,12 @@ async def _apply_crl(
         except x509.ExtensionNotFound:
             reason = x509.ReasonFlags.unspecified
         row.revoked_at, row.revocation_reason = entry.revocation_date_utc, reason.name
+        revoked.append(row.serial)
         if row.subordinate_ca_id is not None:
             subordinate = await get(db, row.subordinate_ca_id, lock=True)
             subordinate.revoked_at = row.revoked_at
     await db.flush()
+    return revoked
 
 
 async def upload_crl(
@@ -659,10 +681,10 @@ async def upload_crl(
         if crl.last_update_utc < current.last_update_utc:
             raise Conflict("A newer CRL is already published")
     ca.crl = crl.public_bytes(Encoding.DER)
-    await _apply_crl(db, ca, crl)
+    revoked = await _apply_crl(db, ca, crl)
     await audit.record(
         db, caller.tenant_id, caller.actor, "ca.crl_uploaded", ca.id,
-        entries=len(crl), next_update=crl.next_update_utc.isoformat(),
+        entries=len(crl), revoked=revoked, next_update=crl.next_update_utc.isoformat(),
     )
     await db.commit()
     return ca

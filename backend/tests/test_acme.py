@@ -315,6 +315,18 @@ def test_order_rules(setup):
     assert client.post(client.kid + "/orders").json()["orders"] == [client.url_of(order)]
 
 
+def test_orders_respect_name_constraints(setup):
+    root = setup.tenant.ca("root2")
+    limited = setup.tenant.ca(
+        "limited", root, permitted_names={"dns_domains": ["ok.example.com"]}
+    )
+    endpoint = setup.new_endpoint("limited", ca_id=limited["id"])
+    client = setup.client("limited")
+    assert client.register(setup.access_key(endpoint)).status_code == 201
+    problem(client.order("www.example.com"), "rejectedIdentifier", 403)
+    client.obtain("www.ok.example.com")
+
+
 def test_csr_must_match_the_order(setup):
     client = setup.registered()
     order = client.prove(client.order("www.example.com").json())

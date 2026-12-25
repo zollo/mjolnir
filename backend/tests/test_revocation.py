@@ -129,6 +129,12 @@ def test_responder_is_reused_then_renewed(client, acme, sync_engine):
         conn.execute(text("UPDATE cas SET ocsp_refresh_at = now()"))
     assert serial() != first
     assert len(list(keys.iterdir())) == count  # the old key is gone
+    # Revoking the responder itself replaces it at once.
+    current = f"{serial():x}"
+    rows = client.get("/api/certificates", headers=acme.all).json()
+    row = next(r for r in rows if r["serial"] == current)
+    acme.post(f"/api/certificates/{row['id']}/revoke", {"reason": "key_compromise"}, 200)
+    assert f"{serial():x}" != current
     check = client.get("/api/audit/verify", headers=acme.all).json()
     assert check["intact"]
 
@@ -251,6 +257,9 @@ def test_offline_root(client, acme, offline, tmp_path):
     acme.issue(issuing, template, make_csr("www.example.com"), 409)
     own = client.get(f"/api/certificates/{own['id']}", headers=acme.all).json()
     assert own["revocation_reason"] == "cessation_of_operation"
+    events = client.get("/api/audit?limit=500", headers=acme.all).json()
+    uploads = [e["details"]["revoked"] for e in events if e["action"] == "ca.crl_uploaded"]
+    assert uploads == [[], [own["serial"]]]
     acme_put(acme, root, old, 409)
 
 
@@ -289,11 +298,17 @@ def test_cancelling_a_request_destroys_its_key(client, acme, offline):
 
 def test_import_rules(acme, globex, offline):
     acme.post("/api/cas/import", {"name": "r", "certificate_pem": offline.certificate})
+    acme.post("/api/cas/import", {"name": "again", "certificate_pem": offline.certificate}, 409)
+    # A taken name is refused before the offline root is bothered with it.
+    acme.post("/api/ca-requests", {"name": "r", "common_name": "x"}, 409)
+    acme.post("/api/ca-requests", {"name": "new", "common_name": "x"})
+    acme.post("/api/ca-requests", {"name": "new", "common_name": "x"}, 409)
     # A leaf, or a CA managed here, can't be imported.
     issuing = acme.ca("issuing", acme.ca("root"))
     leaf = acme.issue(issuing, acme.template(), make_csr("www.example.com"))
-    for pem in (leaf["certificate_pem"], issuing["certificate_pem"]):
-        acme.post("/api/cas/import", {"name": "x", "certificate_pem": pem}, 422)
+    for body, status in ((leaf, 422), (issuing, 409)):
+        pem = body["certificate_pem"]
+        acme.post("/api/cas/import", {"name": "x", "certificate_pem": pem}, status)
     # Another tenant's root doesn't count as imported.
     request = globex.post("/api/ca-requests", {"name": "i", "common_name": "i"})
     signed = offline.sign(request["csr_pem"], {"crl": "http://x/c", "certificate": "http://x/r"})

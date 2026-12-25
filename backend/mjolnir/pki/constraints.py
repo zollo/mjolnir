@@ -55,6 +55,7 @@ class PermittedNames(BaseModel):
             *(x509.RFC822Name(d) for d in self.email_domains),
         ]
         # Constraints on one kind of name leave the others free, so shut those explicitly.
+        # There is no dependable way to do that for email: only `check` below refuses those.
         excluded: list[x509.GeneralName] = []
         if not self.dns_domains:
             excluded.append(x509.DNSName(""))

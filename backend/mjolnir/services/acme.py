@@ -30,7 +30,7 @@ from mjolnir.models import (
     AcmeOrder,
     Certificate,
 )
-from mjolnir.pki import jose
+from mjolnir.pki import constraints, jose
 from mjolnir.pki.templates import MAX_NAMES, Refused, TemplateSpec
 from mjolnir.services import audit, authority, templates, validation
 from mjolnir.services.access import Caller
@@ -381,7 +381,9 @@ async def change_key(
 # ── Orders ──────────────────────────────────────────────────────────────
 
 
-def _identifiers(spec: TemplateSpec, requested: Any) -> list[dict[str, str]]:
+def _identifiers(
+    spec: TemplateSpec, chain: list[x509.Certificate], requested: Any
+) -> list[dict[str, str]]:
     if not isinstance(requested, list) or not 1 <= len(requested) <= MAX_NAMES:
         raise AcmeError("malformed", f"An order needs 1 to {MAX_NAMES} identifiers")
     out = []
@@ -397,6 +399,7 @@ def _identifiers(spec: TemplateSpec, requested: Any) -> list[dict[str, str]]:
             else:
                 raise AcmeError("unsupportedIdentifier", "Only dns and ip are supported")
             checked = spec.check(name)
+            constraints.check(chain, x509.Name([]), [checked])
         except (Refused, ValueError) as exc:
             detail = str(exc) if isinstance(exc, Refused) else f"{value!r} is not valid"
             raise AcmeError("rejectedIdentifier", detail, 403) from exc
@@ -429,7 +432,9 @@ async def create_order(
         raise AcmeError("malformed", "Lifetimes are set by the server; leave out notBefore/After")
     template = await templates.get(db, endpoint.template_id)
     spec = TemplateSpec.model_validate(template.spec)
-    identifiers = _identifiers(spec, payload.get("identifiers"))
+    ca = await authority.get(db, endpoint.ca_id)
+    chain = await authority.chain_certificates(db, ca)
+    identifiers = _identifiers(spec, chain, payload.get("identifiers"))
     replaces_id = None
     if payload.get("replaces") is not None:
         replaces_id = await _find_replaced(db, endpoint, payload["replaces"], identifiers)
