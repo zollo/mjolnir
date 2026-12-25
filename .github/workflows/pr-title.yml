@@ -1,0 +1,13 @@
+name: PR Title
+
+# Managed by zollo/platform tools/bootstrap: edit the reusable workflow there, not this file.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  lint:
+    uses: zollo/platform/.github/workflows/pr-title.yml@main
