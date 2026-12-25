@@ -1,12 +1,13 @@
 """REST routes: thin wrappers over the services."""
 from __future__ import annotations
 
+import base64
 import uuid
 from collections.abc import Callable
 from typing import Annotated
 
 from cryptography import x509
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -118,6 +119,8 @@ async def create_ca(body: s.CAIn, caller: Admin, db: Db) -> s.CAOut:
     fields = body.model_dump()
     if fields["path_length"] is None:
         fields["path_length"] = 1 if body.parent_id is None else 0
+    fields["permitted"] = body.permitted_names
+    del fields["permitted_names"]
     return s.CAOut.of(await authority.create(db, caller, authority.NewCA(**fields)))
 
 
@@ -129,6 +132,60 @@ async def list_cas(_: Member, db: Db) -> list[s.CAOut]:
 @api.get("/cas/{ca_id}", tags=["cas"], operation_id="get_ca")
 async def get_ca(ca_id: uuid.UUID, _: Member, db: Db) -> s.CAOut:
     return s.CAOut.of(await authority.get(db, ca_id))
+
+
+@api.post("/cas/import", status_code=201, tags=["cas"], operation_id="import_ca")
+async def import_ca(body: s.CAImportIn, caller: Admin, db: Db) -> s.CAOut:
+    """Add a CA whose key stays elsewhere, normally an offline root."""
+    ca = await authority.import_external(db, caller, body.name, body.certificate_pem)
+    return s.CAOut.of(ca)
+
+
+@api.get("/cas/{ca_id}/urls", tags=["cas"], operation_id="ca_urls")
+async def ca_urls(ca_id: uuid.UUID, _: Member, db: Db) -> s.CAUrlsOut:
+    """What an offline root should write into the certificates it signs."""
+    base = await authority.public_url(db, await authority.get(db, ca_id))
+    return s.CAUrlsOut(crl=f"{base}.crl", certificate=f"{base}.crt")
+
+
+@api.put("/cas/{ca_id}/crl", tags=["cas"], operation_id="upload_crl")
+async def upload_crl(ca_id: uuid.UUID, body: s.CRLIn, caller: Admin, db: Db) -> s.CAOut:
+    """Publish a CRL signed by an offline CA. CAs it revokes stop at once."""
+    return s.CAOut.of(await authority.upload_crl(db, caller, ca_id, body.crl_pem))
+
+
+@api.post("/ca-requests", status_code=201, tags=["cas"], operation_id="create_ca_request")
+async def create_ca_request(body: s.CARequestIn, caller: Admin, db: Db) -> s.CARequestOut:
+    """Start an intermediate CA that an offline root will sign: returns its CSR."""
+    return s.CARequestOut.of(await authority.create_request(db, caller, **body.model_dump()))
+
+
+@api.get("/ca-requests", tags=["cas"], operation_id="list_ca_requests")
+async def list_ca_requests(_: Member, db: Db) -> list[s.CARequestOut]:
+    return [s.CARequestOut.of(r) for r in await authority.list_requests(db)]
+
+
+@api.post(
+    "/ca-requests/{request_id}/complete",
+    status_code=201,
+    tags=["cas"],
+    operation_id="complete_ca_request",
+)
+async def complete_ca_request(
+    request_id: uuid.UUID, body: s.CACompleteIn, caller: Admin, db: Db
+) -> s.CAOut:
+    """Hand in the signed certificate; the CA can issue from then on."""
+    ca = await authority.complete_request(db, caller, request_id, body.certificate_pem)
+    return s.CAOut.of(ca)
+
+
+@api.delete(
+    "/ca-requests/{request_id}", status_code=204, tags=["cas"], operation_id="cancel_ca_request"
+)
+async def cancel_ca_request(request_id: uuid.UUID, caller: Admin, db: Db):
+    """Cancel a request and destroy its key."""
+    await authority.cancel_request(db, caller, request_id)
+    return Response(status_code=204)
 
 
 # ── Templates ───────────────────────────────────────────────────────────
@@ -301,3 +358,36 @@ async def download_ca_certificate(slug: str, ca_id: uuid.UUID, db: Db) -> Respon
     await enter_tenant(db, (await access.tenant_by_slug(db, slug)).id)
     ca = await authority.get(db, ca_id)
     return Response(ca.certificate, media_type="application/pkix-cert")
+
+
+MAX_OCSP_REQUEST = 4096
+
+
+async def _ocsp(db: AsyncSession, slug: str, ca_id: uuid.UUID, data: bytes) -> bytes:
+    await enter_tenant(db, (await access.tenant_by_slug(db, slug)).id)
+    return await authority.ocsp_answer(db, ca_id, data)
+
+
+@public.post("/{slug}/{ca_id}/ocsp", operation_id="ocsp_post")
+async def ocsp_post(slug: str, ca_id: uuid.UUID, request: Request, db: Db) -> Response:
+    data = b""
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_OCSP_REQUEST:
+            break  # cut off, so it won't parse
+    answer = await _ocsp(db, slug, ca_id, data[:MAX_OCSP_REQUEST])
+    return Response(answer, media_type="application/ocsp-response")
+
+
+@public.get("/{slug}/{ca_id}/ocsp/{encoded:path}", operation_id="ocsp_get")
+async def ocsp_get(slug: str, ca_id: uuid.UUID, encoded: str, db: Db) -> Response:
+    try:
+        data = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
+    except ValueError:
+        data = b""
+    answer = await _ocsp(db, slug, ca_id, data[:MAX_OCSP_REQUEST])
+    return Response(
+        answer,
+        media_type="application/ocsp-response",
+        headers={"Cache-Control": "public, max-age=300"},
+    )

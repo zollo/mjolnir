@@ -12,12 +12,16 @@ migration and run `alembic upgrade head && alembic check`.
 ## Architecture (`backend/mjolnir`)
 
 - `pki/`: the certificate engine. No database or HTTP. `algorithms.py` (registry, FIPS flags),
-  `keys.py` (key providers), `templates.py` (what may be signed), `issue.py` (build and sign).
+  `keys.py` (key providers), `templates.py` (what may be signed), `constraints.py` (name
+  constraints), `issue.py` (build and sign), `ocsp.py`.
 - `services/`: all logic, raising `errors.MjolnirError` subclasses. `api/routes.py` stays thin and
   checks roles.
 - `services/acme.py` holds the ACME logic, `api/acme.py` the protocol (signed requests, nonces,
   problem documents), `pki/jose.py` the signatures and `services/validation.py` the name checks.
   Checks run as background tasks in the API process.
+- A CA with `key_provider` "external" was imported (an offline root): Mjolnir can't sign with it,
+  and its CRLs are uploaded. `ca_requests` holds CAs waiting for an offline root's signature.
+- OCSP answers are signed by a responder key per CA, replaced every 15 days on demand.
 - `db.py`: `enter_tenant` scopes a session to a tenant. Each transaction then runs as the
   `mjolnir_app` role with `mjolnir.tenant_id` set, and row-level security does the rest.
 

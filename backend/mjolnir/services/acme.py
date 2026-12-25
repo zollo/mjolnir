@@ -90,6 +90,7 @@ async def create_endpoint(
     ca = await authority.get(db, ca_id)
     if ca.parent_id is None:
         raise Invalid("A root CA only signs other CAs. Choose an intermediate CA")
+    authority.require_key(ca)
     await templates.get(db, template_id)
     endpoint = AcmeEndpoint(
         tenant_id=caller.tenant_id,

@@ -54,7 +54,7 @@ _DNS = re.compile(rf"(?:\*\.)?{_LABEL}(?:\.{_LABEL})*")
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 
 
-def _dns(value: str) -> str | None:
+def dns_name(value: str) -> str | None:
     value = value.lower()
     return value if len(value) <= 253 and _DNS.fullmatch(value) else None
 
@@ -116,7 +116,7 @@ class TemplateSpec(BaseModel):
             if domain == "*" and info.field_name == "dns_domains":
                 out.append(domain)
                 continue
-            name = _dns(domain)
+            name = dns_name(domain)
             if name is None or name.startswith("*"):
                 raise ValueError(f"{domain!r} is not a domain name")
             out.append(name)
@@ -212,7 +212,7 @@ class TemplateSpec(BaseModel):
         raise Refused(f"This template does not allow {name.value}")
 
     def _check_dns(self, value: str) -> x509.GeneralName:
-        name = _dns(value)
+        name = dns_name(value)
         if name is None:
             raise Refused(f"{value!r} is not a valid DNS name")
         base = name
