@@ -257,10 +257,24 @@ def test_provider_settings(client, configured, provider, globex, sync_engine):
     provider.issuer = ISSUER
     assert save(issuer="ftp://idp.test").status_code == 422
     assert save(role_map={"x": ["king"]}).status_code == 422
-    # Changing the rules signs people out.
+    # Changing the rules signs out those who came in this way, but not local accounts.
     sign_in(client, provider)
+    theirs = client.cookies["mjolnir_session"]
+    r = configured.post("/api/users", {"email": "l@example.com", "name": "L", "roles": ["admin"]})
+    body = {"token": r["link"].partition("#")[2], "password": "correct horse battery"}
+    client.post("/api/auth/set-password", json=body, headers=CSRF)
     assert save().status_code == 200
+    assert client.get("/api/me").json()["name"] == "l@example.com"
+    client.cookies.clear()
+    client.cookies.set("mjolnir_session", theirs)
     assert client.get("/api/me").status_code == 401
+    client.cookies.clear()
+    # People from the provider have no password or roles of their own here.
+    people = client.get("/api/users", headers=configured.all).json()
+    user = next(p for p in people if not p["local"])
+    url = f"/api/users/{user['id']}"
+    assert client.post(f"{url}/password-link", headers=configured.all).status_code == 422
+    assert client.put(url, json={"roles": ["admin"]}, headers=configured.all).status_code == 422
     assert save(enabled=False).status_code == 200
     r = client.get("/api/auth/login/acme", follow_redirects=False)
     assert r.headers["location"] == "/login?error=unavailable"

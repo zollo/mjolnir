@@ -15,7 +15,7 @@ from zollo_platform.auth import credentials_error
 from mjolnir.config import settings
 from mjolnir.db import get_db
 from mjolnir.errors import Forbidden
-from mjolnir.services import access, sso
+from mjolnir.services import access, accounts, sso
 from mjolnir.services.access import Caller
 
 log = logging.getLogger(__name__)
@@ -53,6 +53,12 @@ def _set_cookie(response: Response, name: str, value: str, seconds: int, path: s
     )
 
 
+def _signed_in(token: str) -> Response:
+    response = Response(status_code=204)
+    _set_cookie(response, SESSION, token, settings.session_hours * 3600)
+    return response
+
+
 router = APIRouter(prefix="/api/auth", tags=["sign-in"])
 
 
@@ -68,9 +74,55 @@ async def sign_in_with_key(
     token = await access.sign_in_with_key(db, body.key.strip())
     if token is None:
         raise HTTPException(401, "That key is not valid")
-    response = Response(status_code=204)
-    _set_cookie(response, SESSION, token, settings.session_hours * 3600)
-    return response
+    return _signed_in(token)
+
+
+class PasswordLoginIn(BaseModel):
+    organization: str = Field(max_length=100)
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=1000)
+
+
+@router.post("/password", status_code=204, operation_id="sign_in_with_password")
+async def sign_in_with_password(
+    body: PasswordLoginIn, db: Db, x_mjolnir_request: Annotated[str, Header()]
+):
+    """Sign in with a local account."""
+    try:
+        token = await accounts.sign_in(db, body.organization, body.email, body.password)
+    except accounts.WrongPassword:
+        raise HTTPException(
+            401,
+            "That organization, email and password don't match. After several wrong tries an "
+            "account pauses for a few minutes",
+        ) from None
+    return _signed_in(token)
+
+
+class SetPasswordIn(BaseModel):
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=1000)
+
+
+@router.post("/set-password", status_code=204, operation_id="set_password")
+async def set_password(
+    body: SetPasswordIn, db: Db, x_mjolnir_request: Annotated[str, Header()]
+):
+    """Choose a password with a one-time link, and sign in."""
+    return _signed_in(await accounts.use_link(db, body.token, body.password))
+
+
+class ChangePasswordIn(BaseModel):
+    current: str = Field(max_length=1000)
+    new: str = Field(max_length=1000)
+
+
+@router.post("/change-password", status_code=204, operation_id="change_password")
+async def change_password(
+    body: ChangePasswordIn, db: Db, caller: Annotated[Caller, Depends(get_caller)]
+):
+    """Change your own password. Your other browsers are signed out."""
+    return _signed_in(await accounts.change_password(db, caller, body.current, body.new))
 
 
 @router.post("/logout", status_code=204, operation_id="sign_out")

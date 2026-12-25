@@ -19,6 +19,7 @@ import Authorities from "./pages/Authorities";
 import Certificates from "./pages/Certificates";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
+import { ChangePassword, SetPassword } from "./pages/Password";
 import Settings from "./pages/Settings";
 import Templates from "./pages/Templates";
 import Tenants from "./pages/Tenants";
@@ -63,6 +64,8 @@ export default function App() {
       </main>
     );
   }
+  // Before anything else: a link may be opened while someone is signed in.
+  if (location.pathname === "/set-password") return <SetPassword onSignedIn={load} />;
   if (me === undefined) return null;
   if (me === null) {
     if (location.pathname === "/login") return <Login onSignedIn={load} />;
@@ -78,6 +81,7 @@ export default function App() {
 
 function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const navigate = useNavigate();
+  const [changing, setChanging] = useState(false);
   const pages = me.tenant
     ? PAGES.filter((p) => !p.role || me.roles.includes(p.role))
     : [{ path: "/", label: "Tenants", icon: LuUsers, page: <Tenants /> }];
@@ -102,6 +106,9 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         </nav>
         <div className="who">
           <span>{me.name}</span>
+          {me.has_password && (
+            <Button className="small" onClick={() => setChanging(true)}>Change password</Button>
+          )}
           <Button className="small" onClick={signOut}>
             <LuLogOut aria-hidden /> Sign out
           </Button>
@@ -118,6 +125,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
             element={me.tenant ? <Empty title="There is nothing here" /> : <Navigate to="/" replace />}
           />
         </Routes>
+        {changing && <ChangePassword onClose={() => setChanging(false)} />}
       </main>
     </div>
   );

@@ -21,8 +21,8 @@
 ## What works today
 
 - **A web UI** for all of the below, on desktop and phone.
-- **Single sign-on** with any OpenID Connect provider, set up per tenant, with groups mapped to
-  roles. API keys work for scripts and for signing in the first time.
+- **Local accounts** with email and password, and **single sign-on** with any OpenID Connect
+  provider, set up per tenant, with groups mapped to roles. API keys are there for scripts.
 - **Tenants**, kept apart by PostgreSQL row-level security as well as by the code.
 - **Root and intermediate CAs** with RSA, ECDSA, Ed25519/Ed448 or ML-DSA keys. Keys are stored as
   encrypted files, never in the database.
@@ -47,11 +47,17 @@ make up             # creates .env with random secrets, builds and starts
 make operator-key   # prints a key that manages tenants
 ```
 
-Open <http://localhost:8000> and sign in with that key. Create a tenant, copy the key for its first
-administrator, then sign out and back in with it. The overview page takes it from there.
+Open <http://localhost:8000> and sign in with that key. Create a tenant and an account
+for its first administrator, sign out, then open the link you were given to choose a password. The
+overview page takes it from there.
+
+Administrators add more people under *Access*. Mjolnir doesn't send email, so they pass on the
+one-time links themselves, also for forgotten passwords. After five wrong passwords an account
+pauses, for up to 15 minutes at a time.
 
 **For real use**, put an HTTPS reverse proxy in front, set `MJOLNIR_PUBLIC_URL` and
-`MJOLNIR_UI_URL` in `.env` before creating the first CA, and set up single sign-on under *Access*.
+`MJOLNIR_UI_URL` in `.env` before creating the first CA, and consider single sign-on, which brings your
+provider's two-factor sign-in along. Local accounts don't have that yet.
 
 ### Single sign-on
 
