@@ -1,6 +1,20 @@
-# Mjolnir
+<p align="center">
+  <img src="docs/brand/web/logo-256.png" alt="Mjolnir logo" width="128" height="128">
+</p>
 
-An open source, multi-tenant private certificate authority, with post-quantum (ML-DSA) support.
+<h1 align="center">Mjolnir</h1>
+
+<p align="center">
+  <strong>Your own certificate authority, worthy of trust.</strong><br>
+  Open source, multi-tenant and ready for post-quantum cryptography.
+</p>
+
+<p align="center">
+  <a href="https://github.com/zollo/mjolnir/actions/workflows/ci.yml"><img src="https://github.com/zollo/mjolnir/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/zollo/mjolnir" alt="License: Apache 2.0"></a>
+</p>
+
+---
 
 > **Early development.** The core engine and ACME work; there is no web UI or SSO yet. It has had
 > no outside security review. Don't use it for production certificates.
