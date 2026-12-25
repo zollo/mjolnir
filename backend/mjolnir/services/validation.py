@@ -89,6 +89,7 @@ def _deadline(sock: socket.socket) -> Iterator[None]:
 def _tls(sock: socket.socket, name: str, alpn: list[str] | None = None) -> ssl.SSLSocket:
     # The certificate is not checked: the client is only now asking for a trusted one.
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     if alpn:
