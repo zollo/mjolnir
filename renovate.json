@@ -1,0 +1,14 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>zollo/platform//renovate/default"
+  ],
+  "packageRules": [
+    {
+      "description": "A person looks at every update of the library that signs certificates.",
+      "matchPackageNames": ["cryptography"],
+      "groupName": "cryptography",
+      "automerge": false
+    }
+  ]
+}
