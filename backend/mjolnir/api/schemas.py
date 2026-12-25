@@ -7,11 +7,13 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any
 
+from cryptography import x509
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from mjolnir.models import Certificate, CertificateAuthority, Role
+from mjolnir.models import CARequest, Certificate, CertificateAuthority, Role
+from mjolnir.pki.constraints import PermittedNames, permitted_names
 from mjolnir.pki.templates import TemplateSpec
-from mjolnir.services.authority import to_pem
+from mjolnir.services.authority import EXTERNAL, to_pem
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")]
@@ -71,6 +73,12 @@ class CAIn(In):
     )
 
 
+    permitted_names: PermittedNames | None = Field(
+        default=None,
+        description="Limits what this CA, and any CA below it, can ever issue for.",
+    )
+
+
 class CAOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -78,11 +86,14 @@ class CAOut(BaseModel):
     algorithm: str
     not_after: datetime
     revoked_at: datetime | None
+    key_is_here: bool = Field(description="False for an imported CA, such as an offline root.")
+    permitted_names: dict[str, list[str]] | None
     sha256_fingerprint: str
     certificate_pem: str
 
     @classmethod
     def of(cls, ca: CertificateAuthority) -> CAOut:
+        certificate = x509.load_der_x509_certificate(ca.certificate)
         return cls(
             id=ca.id,
             name=ca.name,
@@ -90,9 +101,60 @@ class CAOut(BaseModel):
             algorithm=ca.algorithm,
             not_after=ca.not_after,
             revoked_at=ca.revoked_at,
+            key_is_here=ca.key_provider != EXTERNAL,
+            permitted_names=permitted_names(certificate),
             sha256_fingerprint=hashlib.sha256(ca.certificate).hexdigest(),
             certificate_pem=to_pem(ca.certificate),
         )
+
+
+Pem = Annotated[str, StringConstraints(max_length=65536)]
+
+
+class CAImportIn(In):
+    name: Name
+    certificate_pem: Pem
+
+
+class CARequestIn(In):
+    name: Name
+    common_name: SubjectText
+    organization: SubjectText | None = None
+    country: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")] | None = None
+    algorithm: str = "ecdsa-p384"
+
+
+class CARequestOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    algorithm: str
+    created_at: datetime
+    csr_pem: str = Field(description="Have the offline root sign this.")
+
+    @classmethod
+    def of(cls, row: CARequest) -> CARequestOut:
+        return cls(
+            id=row.id,
+            name=row.name,
+            algorithm=row.algorithm,
+            created_at=row.created_at,
+            csr_pem=row.csr,
+        )
+
+
+class CACompleteIn(In):
+    certificate_pem: Pem
+
+
+class CRLIn(In):
+    crl_pem: Annotated[str, StringConstraints(max_length=10_000_000)]
+
+
+class CAUrlsOut(BaseModel):
+    """The addresses to put in certificates this CA signs."""
+
+    crl: str
+    certificate: str
 
 
 class TemplateIn(In):

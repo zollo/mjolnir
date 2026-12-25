@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from cryptography import x509
-from cryptography.x509.oid import ExtendedKeyUsageOID
+from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
@@ -82,7 +82,10 @@ def test_certificate_contents_come_from_the_template(client, acme):
     assert extensions.get_extension_for_class(x509.SubjectAlternativeName).critical
     lifetime = certificate.not_valid_after_utc - certificate.not_valid_before_utc
     assert lifetime.days == 10
-    pointer = extensions.get_extension_for_class(x509.AuthorityInformationAccess).value[0]
+    pointer = extensions.get_extension_for_class(x509.AuthorityInformationAccess).value
+    pointer = next(
+        a for a in pointer if a.access_method == AuthorityInformationAccessOID.CA_ISSUERS
+    )
     issuer = x509.load_der_x509_certificate(fetch(client, pointer.access_location.value))
     certificate.verify_directly_issued_by(issuer)
 

@@ -67,12 +67,31 @@ class CertificateAuthority(UUIDMixin, TimestampMixin, TenantOwned, Base):
     certificate: Mapped[bytes] = mapped_column(LargeBinary)  # DER
     not_after: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     key_provider: Mapped[str] = mapped_column(String(20))
+    # "external": the key is somewhere else (an offline root), and this CA can't sign here.
     key_ref: Mapped[str] = mapped_column(String(200))
     # Set when the CA's own certificate is revoked: it signs nothing but CRLs from then on.
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     crl: Mapped[bytes | None] = mapped_column(LargeBinary)
     crl_number: Mapped[int] = mapped_column(BigInteger, default=0)
     crl_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The current OCSP responder, replaced regularly.
+    ocsp_certificate: Mapped[bytes | None] = mapped_column(LargeBinary)
+    ocsp_key_ref: Mapped[str | None] = mapped_column(String(200))
+    ocsp_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CARequest(UUIDMixin, TimestampMixin, TenantOwned, Base):
+    """A CA waiting for an outside CA to sign its certificate. Its key already exists."""
+
+    __tablename__ = "ca_requests"
+
+    name: Mapped[str] = mapped_column(String(100))
+    algorithm: Mapped[str] = mapped_column(String(20))
+    csr: Mapped[str] = mapped_column(Text)  # PEM
+    key_provider: Mapped[str] = mapped_column(String(20))
+    key_ref: Mapped[str] = mapped_column(String(200))
+    ca_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("cas.id"))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Template(UUIDMixin, TimestampMixin, TenantOwned, Base):

@@ -11,7 +11,11 @@ An open source, multi-tenant private certificate authority, with post-quantum (M
 - **Root and intermediate CAs** with RSA, ECDSA, Ed25519/Ed448 or ML-DSA keys. Keys are stored as
   encrypted files, never in the database.
 - **Templates** that decide which names, key types, usages and lifetimes a CA will sign.
-- **Issuing from a CSR, revocation and CRLs.**
+- **Issuing from a CSR, revocation, CRLs and OCSP.**
+- **Offline roots**: keep the root key on a machine that is never online. See
+  [the guide](docs/offline-root.md).
+- **Name constraints** (`permitted_names`) that limit what a CA can ever issue for. Clients enforce
+  them too.
 - **ACME**, so clients such as certbot get and renew certificates on their own: http-01, dns-01
   and tls-alpn-01 checks, wildcards, IP addresses, one-time access keys (EAB) and renewal hints
   (ARI).
@@ -65,6 +69,9 @@ Then on the web server, with Mjolnir's address in place of `pki.example.com`:
 certbot certonly --standalone -d www.example.com --server https://pki.example.com/acme/demo/web/directory \
   --eab-kid <id> --eab-hmac-key <hmac_key>
 ```
+
+In Kubernetes, use a cert-manager issuer with `externalAccountBinding`: `keyID` is the `id`, and
+the secret holds the `hmac_key`.
 
 Put an HTTPS reverse proxy in front and set `MJOLNIR_ACME_URL` to its address. Some clients, such
 as lego, refuse plain http. Mjolnir must be able to reach the names it checks on port 80 (http-01) or
