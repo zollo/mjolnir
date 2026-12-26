@@ -1,0 +1,2 @@
+{{- /* Prometheus scrapes the backend's /metrics (zollo_platform.observability). */}}
+{{ include "zollo-app.serviceMonitor" (dict "root" . "component" "backend") }}

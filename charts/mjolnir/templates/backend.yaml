@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mjolnir.fullname" . }}-backend
+  labels:
+    {{- include "zollo-app.componentLabels" (list . "backend") | nindent 4 }}
+spec:
+  # One at a time: see "backend" in values.yaml.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mjolnir.selectorLabels" (list . "backend") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- include "mjolnir.configChecksum" . | nindent 8 }}
+        {{- with .Values.backend.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "zollo-app.componentLabels" (list . "backend") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "mjolnir.fullname" . }}
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "zollo-app.podSecurityContext" .Values.backend.podSecurityContext | nindent 8 }}
+      initContainers:
+        - name: migrate
+          image: {{ include "mjolnir.backendImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Retry while the database starts (first install, node restarts).
+          command:
+            - sh
+            - -c
+            - |
+              for i in $(seq 1 60); do
+                alembic upgrade head && exit 0
+                echo "migration failed, retrying in 5s ($i/60)"; sleep 5
+              done
+              exit 1
+          envFrom:
+            {{- include "mjolnir.envFrom" . | nindent 12 }}
+          securityContext:
+            {{- include "zollo-app.securityContext" .Values.backend.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: backend
+          image: {{ include "mjolnir.backendImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["uvicorn", "mjolnir.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            {{- include "mjolnir.envFrom" . | nindent 12 }}
+          securityContext:
+            {{- include "zollo-app.securityContext" .Values.backend.securityContext | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.backend.readinessProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.backend.livenessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            # Exactly the image's VOLUME path: a runtime may put a throwaway volume there
+            # when nothing is mounted on it.
+            - { name: keys, mountPath: /var/lib/mjolnir/keys }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: keys
+          persistentVolumeClaim:
+            claimName: {{ include "mjolnir.keysClaim" . }}
+      {{- include "zollo-app.scheduling" .Values.backend | nindent 6 }}
+---
+{{ include "zollo-app.service" (dict "root" . "component" "backend" "port" .Values.service.backendPort) }}
+---
+{{ include "zollo-app.pdb" (dict "root" . "component" "backend") }}

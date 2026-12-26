@@ -1,0 +1,206 @@
+# Default values for the Mjolnir chart.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # -- Serves the API, ACME and the public CRL/OCSP addresses, and runs migrations.
+  backend: ghcr.io/zollo/mjolnir-backend
+  # -- nginx with the web UI. Passes everything else on to the backend.
+  frontend: ghcr.io/zollo/mjolnir-frontend
+  # -- Tag for both images. Defaults to the chart appVersion (the release a published
+  # chart was cut from), or "latest" from a source checkout.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# -- Non-secret settings, rendered into a ConfigMap as environment variables (see
+# .env.example). The POSTGRES_* ones are set by the chart.
+config:
+  MJOLNIR_ENV: production
+  # Required. Where clients reach Mjolnir, e.g. https://pki.example.com. It is written into
+  # every certificate, so settle on it before creating the first CA.
+  MJOLNIR_PUBLIC_URL: ""
+  # Only if ACME clients or browsers use another address than the public one.
+  MJOLNIR_ACME_URL: ""
+  MJOLNIR_UI_URL: ""
+  # DNS servers for ACME dns-01 checks, comma-separated. Empty: the cluster's.
+  MJOLNIR_DNS_RESOLVERS: ""
+  MJOLNIR_FIPS_ALGORITHMS_ONLY: "false"
+
+# -- Name of an existing Secret with MJOLNIR_KEY_PASSPHRASE and POSTGRES_PASSWORD. When
+# empty the chart creates one from `secrets` below. Keep a copy of the passphrase outside
+# the cluster: without it every CA key is lost.
+existingSecret: ""
+
+# -- Used only when existingSecret is empty. Prefer an existingSecret, so secrets never sit
+# in a values file.
+secrets: {}
+#  MJOLNIR_KEY_PASSPHRASE: "<openssl rand -hex 32>"
+#  POSTGRES_PASSWORD: "<openssl rand -hex 24>"
+
+# The CA private keys, as files encrypted with MJOLNIR_KEY_PASSPHRASE. The volume is kept
+# when the release is uninstalled.
+keys:
+  persistence:
+    # -- Use an existing PVC instead of creating one.
+    existingClaim: ""
+    # -- StorageClass ("" = cluster default).
+    storageClass: ""
+    size: 1Gi
+
+# Always one replica: the CA keys are on a ReadWriteOnce volume, and ACME checks run inside
+# the process. An update therefore means a few seconds without the API.
+backend:
+  podAnnotations: {}
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  # Unset: the zollo-app default (read-only root filesystem, no capabilities).
+  securityContext: null
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+  readinessProbe:
+    httpGet:
+      path: /api/health/ready
+      port: http
+    initialDelaySeconds: 3
+    periodSeconds: 10
+  livenessProbe:
+    httpGet:
+      path: /api/health
+      port: http
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 5
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+frontend:
+  replicaCount: 2
+  podAnnotations: {}
+  # nginx starts as root and drops to the nginx user, so no runAsNonRoot here.
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  readinessProbe:
+    httpGet:
+      path: /
+      port: http
+    periodSeconds: 15
+  livenessProbe:
+    httpGet:
+      path: /
+      port: http
+    periodSeconds: 30
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+# Prometheus metrics: the backend serves /metrics on its http port, in-cluster only (nginx
+# doesn't pass it on).
+metrics:
+  serviceMonitor:
+    # -- Create a ServiceMonitor (needs the Prometheus Operator CRDs).
+    enabled: false
+    interval: 30s
+    # -- Must not exceed interval.
+    scrapeTimeout: 10s
+    # -- Extra labels, e.g. the one your Prometheus selects ServiceMonitors by.
+    labels: {}
+
+# -- One PodDisruptionBudget per Deployment with maxUnavailable (default 1), so a
+# single-replica install never blocks a node drain.
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+service:
+  backendPort: 8000
+  frontendPort: 80
+
+# -- The cluster's DNS domain; nginx needs the backend's full name.
+clusterDomain: cluster.local
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # -- Hostnames. Everything goes to the web UI's nginx, which passes the API, ACME and
+  # public files on to the backend.
+  hosts:
+    - pki.example.com
+  tls: []
+  #  - secretName: mjolnir-tls
+  #    hosts: [pki.example.com]
+
+# Bundled PostgreSQL (single instance, StatefulSet + PVC).
+postgresql:
+  enabled: true
+  image: postgres:16-alpine
+  user: mjolnir
+  database: mjolnir
+  persistence:
+    # -- StorageClass for the data PVC ("" = cluster default).
+    storageClass: ""
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Used when postgresql.enabled is false. The password is still read from the Secret
+# (POSTGRES_PASSWORD). The user must be allowed to create roles: the first migration makes
+# the one that row-level security applies to.
+externalDatabase:
+  host: ""
+  port: 5432
+  user: mjolnir
+  database: mjolnir
+
+# Nightly archive of the database and the encrypted CA keys to a separate volume, e.g. an
+# NFS-backed StorageClass. The passphrase is not in it. With an external database, set
+# image to its major version.
+backup:
+  enabled: false
+  schedule: "15 3 * * *"
+  # -- Number of archives to keep.
+  keep: 14
+  # -- Needs pg_dump. Defaults to postgresql.image.
+  image: ""
+  persistence:
+    # -- Use an existing PVC instead of creating one.
+    existingClaim: ""
+    storageClass: ""
+    accessModes: [ReadWriteOnce]
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 256Mi

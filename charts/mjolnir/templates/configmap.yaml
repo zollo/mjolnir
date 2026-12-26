@@ -1,0 +1,15 @@
+{{- $_ := required "config.MJOLNIR_PUBLIC_URL is required: it is written into every certificate" .Values.config.MJOLNIR_PUBLIC_URL }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mjolnir.fullname" . }}-config
+  labels:
+    {{- include "mjolnir.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.config }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
+  POSTGRES_HOST: {{ include "mjolnir.postgresHost" . | quote }}
+  POSTGRES_PORT: {{ include "mjolnir.postgresPort" . | quote }}
+  POSTGRES_USER: {{ include "mjolnir.postgresUser" . | quote }}
+  POSTGRES_DB: {{ include "mjolnir.postgresDatabase" . | quote }}

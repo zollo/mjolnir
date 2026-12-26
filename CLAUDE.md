@@ -35,6 +35,17 @@ nginx serves it and passes `/api/`, `/acme/…`, `/pki/` and `/docs` to the back
 path must not start with those. The UI hides what a role can't do; the API is what enforces it.
 Lock dependencies with a current npm (`docker run node:24-alpine`).
 
+## Deployment (`charts/mjolnir`)
+
+Follows the zollo/platform standard: the chart builds on the `zollo-app` library chart, and a merge
+to `main` releases a version, signed images and the chart (`oci://ghcr.io/zollo/charts/mjolnir`)
+from the Conventional Commit titles. Argo CD installs it from there; environments live in a separate
+private repository. Keep addresses, hostnames and secrets of real installs out of this one.
+`helm dependency build charts/mjolnir` first, then `helm lint` with the args in `ci.yml`.
+
+The backend stays at one replica: keys are files on a ReadWriteOnce volume, and ACME checks run
+inside the process. The keys mount must be exactly the image's `VOLUME` path.
+
 ## Rules
 
 - Every new table needs `tenant_id`, a grant, row-level security and a policy in its migration

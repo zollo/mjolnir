@@ -1,0 +1,20 @@
+{{- if not .Values.keys.persistence.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mjolnir.keysClaim" . }}
+  labels:
+    {{- include "zollo-app.componentLabels" (list . "backend") | nindent 4 }}
+  annotations:
+    # Losing this volume means losing every CA, so neither Helm nor Argo CD may delete it.
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.keys.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.keys.persistence.size }}
+{{- end }}
