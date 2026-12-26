@@ -72,6 +72,32 @@ For providers that send groups instead, use the name of that claim, often `group
 provider's own certificate comes from a private CA, point `SSL_CERT_FILE` in the backend at a
 bundle that includes it.
 
+### Kubernetes
+
+Each release publishes signed images and a Helm chart. Create the secret first, and keep a copy of
+the passphrase outside the cluster:
+
+```bash
+kubectl create namespace mjolnir
+kubectl -n mjolnir create secret generic mjolnir-secrets \
+  --from-literal=MJOLNIR_KEY_PASSPHRASE=$(openssl rand -hex 32) \
+  --from-literal=POSTGRES_PASSWORD=$(openssl rand -hex 24)
+helm install mjolnir oci://ghcr.io/zollo/charts/mjolnir -n mjolnir \
+  --set existingSecret=mjolnir-secrets \
+  --set config.MJOLNIR_PUBLIC_URL=https://pki.example.com \
+  --set ingress.enabled=true --set 'ingress.hosts={pki.example.com}'
+```
+
+The notes it prints show how to create the first operator key. Set `ingress.tls` too, and turn on
+`backup.enabled`: it archives the database and the encrypted CA keys every night. The API runs as
+one replica, so an update pauses it for a few seconds. All options are in
+[`charts/mjolnir/values.yaml`](charts/mjolnir/values.yaml).
+
+To restore, install the chart with the same passphrase, scale the backend to 0 and unpack the
+archive. Recreate the database empty and run `CREATE ROLE mjolnir_app NOLOGIN; GRANT mjolnir_app TO
+mjolnir;` if that role is missing, because a dump doesn't include roles. Load `database.dump` with
+`pg_restore`, unpack `keys.tar` into the keys volume (files owned by user 1000), and scale back to 1.
+
 ## Try the API
 
 The same, from the command line. Needs `curl` and `jq` too. Run it in bash from the repository root.

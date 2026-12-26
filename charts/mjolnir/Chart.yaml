@@ -1,0 +1,24 @@
+apiVersion: v2
+name: mjolnir
+description: Mjolnir, a multi-tenant private certificate authority - API, ACME, web UI, Postgres.
+type: application
+# Placeholders: the release workflow (.github/workflows/ci.yml) packages the chart with
+# version and appVersion both set to the release (X.Y.Z) and publishes it to
+# oci://ghcr.io/zollo/charts. A source checkout has no appVersion, so image tags fall back
+# to "latest".
+version: 0.0.0-dev
+home: https://github.com/zollo/mjolnir
+sources:
+  - https://github.com/zollo/mjolnir
+keywords:
+  - pki
+  - certificate-authority
+  - acme
+maintainers:
+  - name: zollo
+    url: https://github.com/zollo
+dependencies:
+  # Shared helpers (names, labels, pod defaults, Service, ServiceMonitor, PDB) from zollo/platform.
+  - name: zollo-app
+    version: 0.3.0
+    repository: oci://ghcr.io/zollo/charts

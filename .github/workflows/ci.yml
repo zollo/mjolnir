@@ -6,6 +6,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Manual runs release nothing: the release jobs check for a push to main.
   workflow_dispatch:
 
 concurrency:
@@ -54,3 +55,56 @@ jobs:
     uses: zollo/platform/.github/workflows/security.yml@main
     with:
       codeql-languages: '["python", "javascript-typescript", "actions"]'
+
+  chart-lint:
+    name: Helm chart
+    uses: zollo/platform/.github/workflows/chart-lint.yml@main
+    with:
+      chart: charts/mjolnir
+      args: --set existingSecret=lint --set config.MJOLNIR_PUBLIC_URL=https://pki.example.com
+      renders: |
+        --set ingress.enabled=true --set backup.enabled=true
+        --set postgresql.enabled=false --set externalDatabase.host=db --set backup.enabled=true
+      expect: |
+        --set metrics.serviceMonitor.enabled=true => kind: ServiceMonitor
+        --set backup.enabled=true => kind: CronJob
+        --set keys.persistence.existingClaim=mine => claimName: mine
+
+  # Version and release on merges to main, from the Conventional Commits.
+  version:
+    name: Release
+    needs: [backend, frontend, smoke, chart-lint, security]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: zollo/platform/.github/workflows/release.yml@main
+    permissions:
+      contents: write
+
+  images:
+    name: Images
+    needs: [version]
+    uses: zollo/platform/.github/workflows/images.yml@main
+    with:
+      version: ${{ needs.version.outputs.version }}
+      tag: ${{ needs.version.outputs.tag }}
+      images: >-
+        [{"name": "backend", "context": "./backend"},
+         {"name": "frontend", "context": "./frontend"}]
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+
+  chart:
+    name: Helm chart release
+    needs: [version, images]
+    uses: zollo/platform/.github/workflows/chart-publish.yml@main
+    with:
+      chart: charts/mjolnir
+      version: ${{ needs.version.outputs.version }}
+      tag: ${{ needs.version.outputs.tag }}
+      lint-args: --set existingSecret=lint --set config.MJOLNIR_PUBLIC_URL=https://pki.example.com
+    permissions:
+      contents: write
+      packages: write

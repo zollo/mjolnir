@@ -1,0 +1,141 @@
+{{- if .Values.backup.enabled }}
+{{- $b := .Values.backup }}
+{{- $fullname := include "mjolnir.fullname" . }}
+{{- $image := $b.image | default .Values.postgresql.image }}
+{{- if not $b.persistence.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-backup
+  labels:
+    {{- include "zollo-app.componentLabels" (list . "backup") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    {{- toYaml $b.persistence.accessModes | nindent 4 }}
+  {{- with $b.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $b.persistence.size }}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $fullname }}-backup
+  labels:
+    {{- include "zollo-app.componentLabels" (list . "backup") | nindent 4 }}
+spec:
+  schedule: {{ $b.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            {{- include "zollo-app.componentLabels" (list . "backup") | nindent 12 }}
+        spec:
+          serviceAccountName: {{ $fullname }}
+          enableServiceLinks: false
+          restartPolicy: OnFailure
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          {{- /* The keys volume is ReadWriteOnce: run where the backend runs. */}}
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      {{- include "mjolnir.selectorLabels" (list . "backend") | nindent 22 }}
+          {{- with .Values.backend.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          initContainers:
+            # As the backend's user, the only one that can read the key files. The database
+            # goes first, so every key it refers to is in the archive.
+            - name: collect
+              image: {{ $image | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  # A new pod can be briefly refused while the CNI's network-policy
+                  # controller catches up (k3s/kube-router), so wait for the server.
+                  for i in $(seq 1 30); do pg_isready -q && break; sleep 2; done
+                  rm -rf /work/*
+                  pg_dump -Fc -f /work/database.dump
+                  tar -cf /work/keys.tar -C /keys .
+                  tar -cf /work/backup.tar -C /work database.dump keys.tar
+              env:
+                - { name: HOME, value: /tmp }
+                - name: PGHOST
+                  value: {{ include "mjolnir.postgresHost" . | quote }}
+                - name: PGPORT
+                  value: {{ include "mjolnir.postgresPort" . | quote }}
+                - name: PGUSER
+                  value: {{ include "mjolnir.postgresUser" . | quote }}
+                - name: PGDATABASE
+                  value: {{ include "mjolnir.postgresDatabase" . | quote }}
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "mjolnir.secretName" . }}
+                      key: POSTGRES_PASSWORD
+              securityContext:
+                {{- include "zollo-app.defaultSecurityContext" . | nindent 16 }}
+                runAsNonRoot: true
+                runAsUser: {{ (.Values.backend.podSecurityContext | default dict).runAsUser | default 1000 }}
+              resources:
+                {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - { name: work, mountPath: /work }
+                - { name: keys, mountPath: /keys, readOnly: true }
+          containers:
+            # As root, because the root of an NFS volume usually belongs to it. Written to a
+            # temporary name and renamed, then old archives are pruned to `keep`.
+            - name: store
+              image: {{ $image | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  umask 077
+                  rm -f /backup/*.partial
+                  f="/backup/mjolnir-$(date -u +%Y%m%dT%H%M%SZ).tar"
+                  cat /work/backup.tar > "$f.partial"
+                  sync "$f.partial"
+                  mv "$f.partial" "$f"
+                  ls -1t /backup/mjolnir-*.tar | tail -n +{{ add1 (int $b.keep) }} | xargs -r rm -f
+                  ls -lh /backup
+              securityContext:
+                {{- include "zollo-app.defaultSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - { name: work, mountPath: /work, readOnly: true }
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: work
+              emptyDir: {}
+            - name: keys
+              persistentVolumeClaim:
+                claimName: {{ include "mjolnir.keysClaim" . }}
+                readOnly: true
+            - name: backup
+              persistentVolumeClaim:
+                claimName: {{ $b.persistence.existingClaim | default (printf "%s-backup" $fullname) }}
+{{- end }}

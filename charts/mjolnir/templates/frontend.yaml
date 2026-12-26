@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mjolnir.fullname" . }}-frontend
+  labels:
+    {{- include "zollo-app.componentLabels" (list . "frontend") | nindent 4 }}
+spec:
+  replicas: {{ .Values.frontend.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mjolnir.selectorLabels" (list . "frontend") | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.frontend.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "zollo-app.componentLabels" (list . "frontend") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "mjolnir.fullname" . }}
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "zollo-app.podSecurityContext" .Values.frontend.podSecurityContext | nindent 8 }}
+      containers:
+        - name: frontend
+          image: {{ include "mjolnir.frontendImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            # The full name: nginx's resolver doesn't use the pod's search domains.
+            - name: MJOLNIR_BACKEND
+              value: http://{{ include "mjolnir.fullname" . }}-backend.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.backendPort }}
+          ports:
+            - name: http
+              containerPort: 80
+          securityContext:
+            {{- include "zollo-app.securityContext" .Values.frontend.securityContext | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.frontend.readinessProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.frontend.livenessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
+      {{- include "zollo-app.scheduling" .Values.frontend | nindent 6 }}
+---
+{{ include "zollo-app.service" (dict "root" . "component" "frontend" "port" .Values.service.frontendPort) }}
+---
+{{ include "zollo-app.pdb" (dict "root" . "component" "frontend") }}

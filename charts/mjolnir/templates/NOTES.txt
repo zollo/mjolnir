@@ -1,0 +1,18 @@
+Mjolnir {{ include "zollo-app.tag" . }} is deployed.
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  https://{{ . }}
+{{- end }}
+{{- else }}
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "mjolnir.fullname" . }}-frontend 8000:{{ .Values.service.frontendPort }}
+{{- end }}
+
+Create a key that manages tenants, and sign in with it:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "mjolnir.fullname" . }}-backend -- python -m mjolnir.manage operator-key operator
+
+Keep a copy of MJOLNIR_KEY_PASSPHRASE (Secret {{ include "mjolnir.secretName" . }}) outside the
+cluster. Without it, every CA key is lost.
+{{- if not .Values.backup.enabled }}
+Backups are off (backup.enabled). Losing the keys volume or the database loses every CA.
+{{- end }}
