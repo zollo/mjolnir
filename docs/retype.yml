@@ -26,3 +26,7 @@ footer:
 # Helm examples can contain "{{ }}", which Retype would evaluate.
 templating:
   enabled: false
+# Only shown with a license, but Retype 4.6.0 renders pages a second time for them, and now and
+# then crashes on it ("capacity ('-2') must be a non-negative value").
+backlinks:
+  enabled: false
