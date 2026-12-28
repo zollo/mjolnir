@@ -29,3 +29,6 @@ dist/
 # Helm dependencies (helm dependency build charts/mjolnir)
 charts/mjolnir/charts/
 charts/mjolnir/Chart.lock
+
+# Written by Retype
+docs/retype.manifest

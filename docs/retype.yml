@@ -1,0 +1,28 @@
+# The documentation site, https://zollo.github.io/mjolnir/. Built with docs/build.sh.
+input: pages
+output: build
+url: https://zollo.github.io/mjolnir/
+# GitHub Pages takes the address from the repository, not from a CNAME file.
+cname: false
+branding:
+  title: Mjolnir
+  label: Docs
+  logo: static/mjolnir-symbol-light.svg
+  logoDark: static/mjolnir-symbol-dark.svg
+favicon: static/favicon.svg
+links:
+  - text: GitHub
+    link: https://github.com/zollo/mjolnir
+    icon: mark-github
+  - text: Releases
+    link: https://github.com/zollo/mjolnir/releases
+    icon: tag
+edit:
+  repo: https://github.com/zollo/mjolnir
+  base: docs/pages
+  branch: main
+footer:
+  copyright: "Mjolnir is open source under the [Apache 2.0 license](https://github.com/zollo/mjolnir/blob/main/LICENSE)."
+# Helm examples can contain "{{ }}", which Retype would evaluate.
+templating:
+  enabled: false
