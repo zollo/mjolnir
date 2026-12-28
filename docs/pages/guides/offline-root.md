@@ -1,10 +1,13 @@
+---
+label: Offline root
+order: 60
+---
+
 # Using an offline root
 
-The safest place for a root key is a machine that is never on a network. Mjolnir then holds only
-the issuing CA's key, and a break-in can be undone by revoking that CA.
+The safest place for a root key is a machine that is never on a network. Mjolnir then holds only the issuing CA's key, and a break-in can be undone by revoking that CA.
 
-You need `openssl` 3 on the offline machine and a USB stick. `api` and `$KEY` below are the ones
-from the README; run those parts on your normal machine.
+You need `openssl` 3 on the offline machine and a USB stick. `api` and `$KEY` below come from the [API reference](../reference/api.md#authentication); run those parts on your normal machine. The web UI can do them too: **Import offline root**, **Upload CRL**, **New request** and **Hand in certificate** under **Authorities**.
 
 ## 1. Create the root (offline)
 

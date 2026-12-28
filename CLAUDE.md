@@ -46,6 +46,14 @@ private repository. Keep addresses, hostnames and secrets of real installs out o
 The backend stays at one replica: keys are files on a ReadWriteOnce volume, and ACME checks run
 inside the process. The keys mount must be exactly the image's `VOLUME` path.
 
+## Documentation (`docs/pages`)
+
+The public site, https://zollo.github.io/mjolnir/, built with Retype by `docs/build.sh` (fails on
+warnings) and published from `main` by `.github/workflows/docs.yml`. When behavior, settings, labels
+in the UI or API paths change, change the page in the same pull request. Describe only what works
+today, run commands before writing them down, and use `example.com` names. The site uses Retype's
+free features; theme colors, breadcrumbs and `--strict` need a license.
+
 ## Rules
 
 - Every new table needs `tenant_id`, a grant, row-level security and a policy in its migration
